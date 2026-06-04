@@ -415,3 +415,42 @@ python -m src.main score-names-sample-v2 --size 240
 - `sample_v2_240` 的缓存目录是 `outputs/scored/name_score_batches/sample_v2_240/`。
 - `sample_v2` 与 `sample_120` 缓存、CSV、报告彼此独立。
 - `sample_v2` 仍然不是 full 名字评分；full 需要另行确认。
+
+## Sample V3 And Combined Report
+
+在修改 `manual_good_chars.txt`、`manual_soft_penalty_chars.txt`、`manual_stop_chars.txt` 之后，建议先重新跑：
+
+```bash
+python -m src.main review-char-filter
+python -m src.main rule-filter --use-llm-char-filter
+```
+
+构建并评分 `sample v3`：
+
+```bash
+python -m src.main build-name-sample-v3 --size 500 --seed 42
+python -m src.main score-names-sample-v3 --size 500 --dry-run
+python -m src.main score-names-sample-v3 --size 500
+```
+
+说明：
+
+- `sample v3` 会优先排除已经在 `sample_120` 和 `sample_v2_240` 中评过的名字。
+- `sample v3` 输出到 `outputs/filtered/ln_name_score_sample_v3_500.csv`。
+- `sample v3` 的批次缓存目录是 `outputs/scored/name_score_batches/sample_v3_500/`。
+- `sample v3` 的评分结果输出到 `outputs/scored/ln_name_scores_sample_v3_500.csv`。
+- `sample v3` 的报告输出到 `outputs/reports/name_score_sample_v3_500_report.md`。
+- `sample v3` 仍然只是 sample，不是 full 名字评分。
+
+合并三份 sample 的评分结果：
+
+```bash
+python -m src.main report-name-scores-combined
+```
+
+说明：
+
+- 合并 CSV 输出到 `outputs/scored/ln_name_scores_combined_samples.csv`。
+- 合并报告输出到 `outputs/reports/name_score_combined_samples_report.md`。
+- 同名重复时，当前策略是优先保留较新的 sample 结果：`sample_v3 > sample_v2 > sample_120`。
+- 如果之后要继续扩大 sample，建议先看 combined report，而不是直接跳到 full。
