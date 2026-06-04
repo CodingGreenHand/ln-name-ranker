@@ -5,14 +5,13 @@ import argparse
 from .candidate_generator import generate_ln_candidates, load_filtered_chars, save_candidates
 from .char_filter import filter_chars_by_initial, load_common_chars, save_filtered_chars
 from .config import DATA_DIR, RAW_DIR, ensure_dirs
+from .full_round1 import build_name_full_round1, score_name_full_round1
 from .llm_char_filter import run_bootstrap_char_filter
 from .name_scorer import (
-    build_name_full_round1,
     build_name_score_sample,
     build_name_score_sample_v2,
     build_name_score_sample_v3,
     report_name_scores_combined,
-    score_name_full_round1,
     score_name_sample,
     score_name_sample_v2,
     score_name_sample_v3,
