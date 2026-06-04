@@ -708,7 +708,7 @@ def _save_v2_report(spec: ScoreRunSpec, sample_df: pd.DataFrame, scores_df: pd.D
         "## Second-Char Concentration",
         "",
         f"- most common second char in top 30: {dominant_char} ({dominant_count})" if dominant_char else "- no top-30 second-char distribution available",
-        f"- still concentrated: {'yes' if dominant_count >= TOP_CONCENTRATION_THRESHOLD_V2 else 'no'}",
+        f"- still concentrated: {'yes' if dominant_count >= TOP30_SECOND_CONCENTRATION else 'no'}",
         "",
         "## Limitation",
         "",
@@ -772,7 +772,7 @@ def _save_v3_report(spec: ScoreRunSpec, sample_df: pd.DataFrame, scores_df: pd.D
         "## Second-Char Concentration",
         "",
         f"- most common second char in top 50: {dominant_char} ({dominant_count})" if dominant_char else "- no top-50 second-char distribution available",
-        f"- still concentrated: {'yes' if dominant_count >= TOP_CONCENTRATION_THRESHOLD_V3 else 'no'}",
+        f"- still concentrated: {'yes' if dominant_count >= TOP50_SECOND_CONCENTRATION else 'no'}",
         "",
     ])
     if meta:
@@ -991,4 +991,3 @@ def report_name_scores_combined() -> None:
     print(f"Remaining retained candidates not yet scored: {remaining_to_full}")
     print(f"Saved {NAME_SCORES_COMBINED_PATH.relative_to(PROJECT_ROOT).as_posix()}")
     print(f"Saved {NAME_SCORE_COMBINED_REPORT_PATH.relative_to(PROJECT_ROOT).as_posix()}")
-
