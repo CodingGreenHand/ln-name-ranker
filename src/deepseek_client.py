@@ -8,6 +8,9 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fi
 from .config import DEEPSEEK_API_KEY, DEEPSEEK_MODEL, MAX_RETRIES, REQUEST_SLEEP_SECONDS
 
 
+REQUEST_TIMEOUT_SECONDS = 120.0
+
+
 class DeepSeekClientError(RuntimeError):
     """Raised when a DeepSeek API call fails or returns invalid JSON."""
 
@@ -35,11 +38,19 @@ def _require_api_key() -> str:
 
 
 def _build_client() -> OpenAI:
-    return OpenAI(api_key=_require_api_key(), base_url="https://api.deepseek.com")
+    return OpenAI(
+        api_key=_require_api_key(),
+        base_url="https://api.deepseek.com",
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
 
 
 def _build_async_client() -> AsyncOpenAI:
-    return AsyncOpenAI(api_key=_require_api_key(), base_url="https://api.deepseek.com")
+    return AsyncOpenAI(
+        api_key=_require_api_key(),
+        base_url="https://api.deepseek.com",
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
 
 
 def _parse_response_json(response: object, resolved_model: str) -> dict:
@@ -66,7 +77,7 @@ def _parse_response_json(response: object, resolved_model: str) -> dict:
 def _wrap_openai_exception(exc: Exception) -> DeepSeekClientError:
     if isinstance(exc, APIStatusError):
         status_code = int(getattr(exc, "status_code", 0) or 0)
-        retriable = status_code in {429, 500, 503}
+        retriable = status_code in {408, 409, 429, 500, 502, 503, 504}
         return DeepSeekClientError(
             f"DeepSeek request failed with status {status_code}: {exc}",
             status_code=status_code,
