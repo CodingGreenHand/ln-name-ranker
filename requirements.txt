@@ -1,0 +1,7 @@
+pypinyin
+pandas
+python-dotenv
+tqdm
+openai
+tenacity
+jsonschema
