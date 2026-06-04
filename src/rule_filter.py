@@ -22,6 +22,7 @@ class OverrideSummary:
     manual_good_unused_chars: list[str]
     manual_soft_unused_chars: list[str]
     manual_stop_unused_chars: list[str]
+    manual_override_active_chars: list[str]
 
 
 def _load_csv(path: Path) -> pd.DataFrame:
@@ -132,6 +133,13 @@ def _build_override_summary(
         manual_good_unused_chars=sorted([char for char in overrides.good_chars if char not in score_chars]),
         manual_soft_unused_chars=sorted([char for char in overrides.soft_penalty_chars if char not in score_chars]),
         manual_stop_unused_chars=sorted([char for char in overrides.stop_chars if char not in score_chars]),
+        manual_override_active_chars=sorted(
+            [
+                char
+                for char in set(overrides.good_chars) | set(overrides.soft_penalty_chars) | set(overrides.stop_chars)
+                if char in score_chars
+            ]
+        ),
     )
 
 
@@ -145,6 +153,10 @@ def _save_rule_filter_report(
     kept_count = len(filtered_df)
     removed_count = len(removed_df)
     keep_ratio = kept_count / raw_count if raw_count else 0.0
+    all_candidates_df = pd.concat([filtered_df, removed_df], ignore_index=True)
+    manual_good_chars = set(overrides.good_chars)
+    manual_soft_chars = set(overrides.soft_penalty_chars)
+    manual_stop_chars = set(overrides.stop_chars)
 
     first_stop_count = int((removed_df["first_effective_category"] == "stop").sum()) if not removed_df.empty else 0
     second_stop_count = int((removed_df["second_effective_category"] == "stop").sum()) if not removed_df.empty else 0
@@ -193,6 +205,36 @@ def _save_rule_filter_report(
         if (not filtered_df.empty or not removed_df.empty)
         else 0
     )
+    manual_good_candidate_count = (
+        int(
+            all_candidates_df.apply(
+                lambda row: row["first_char"] in manual_good_chars or row["second_char"] in manual_good_chars,
+                axis=1,
+            ).sum()
+        )
+        if not all_candidates_df.empty
+        else 0
+    )
+    manual_soft_candidate_count = (
+        int(
+            all_candidates_df.apply(
+                lambda row: row["first_char"] in manual_soft_chars or row["second_char"] in manual_soft_chars,
+                axis=1,
+            ).sum()
+        )
+        if not all_candidates_df.empty
+        else 0
+    )
+    manual_stop_candidate_count = (
+        int(
+            all_candidates_df.apply(
+                lambda row: row["first_char"] in manual_stop_chars or row["second_char"] in manual_stop_chars,
+                axis=1,
+            ).sum()
+        )
+        if not all_candidates_df.empty
+        else 0
+    )
 
     top_examples = filtered_df.sort_values(
         by=["rule_score", "first_name_suitability", "second_name_suitability", "name"],
@@ -220,11 +262,18 @@ def _save_rule_filter_report(
         f"- manual_good count: {len(overrides.good_chars)}",
         f"- manual_soft_penalty count: {len(overrides.soft_penalty_chars)}",
         f"- manual_stop count: {len(overrides.stop_chars)}",
+        f"- manual override active chars in L/N score set: {len(override_summary.manual_override_active_chars)}",
         f"- manual_good rescued chars from stop/soft_penalty: {len(override_summary.manual_good_rescued_chars)}",
+        f"- manual override total impacted chars: {len(override_summary.manual_override_active_chars)}",
+        f"- candidates containing manual_good chars: {manual_good_candidate_count}",
+        f"- candidates containing manual_soft_penalty chars: {manual_soft_candidate_count}",
+        f"- candidates containing manual_stop chars: {manual_stop_candidate_count}",
         f"- manual_good unused chars outside L/N source set: {len(override_summary.manual_good_unused_chars)}",
         f"- manual_soft_penalty unused chars outside L/N source set: {len(override_summary.manual_soft_unused_chars)}",
         f"- manual_stop unused chars outside L/N source set: {len(override_summary.manual_stop_unused_chars)}",
         f"- manual conflict chars: {len(overrides.conflicts)}",
+        f"- retained after manual override: {kept_count}",
+        f"- removed after manual override: {removed_count}",
         "",
         "## Top Rule Score Examples",
         "",
@@ -332,6 +381,7 @@ def run_rule_filter(use_llm_char_filter: bool) -> None:
     print(f"Manual good chars: {len(overrides.good_chars)}")
     print(f"Manual soft_penalty chars: {len(overrides.soft_penalty_chars)}")
     print(f"Manual stop chars: {len(overrides.stop_chars)}")
+    print(f"Manual override active chars in L/N set: {len(override_summary.manual_override_active_chars)}")
     print(f"Manual good rescued chars: {len(override_summary.manual_good_rescued_chars)}")
     print(f"Manual conflict chars: {len(overrides.conflicts)}")
     if override_summary.manual_good_unused_chars:

@@ -7,10 +7,12 @@ from .char_filter import filter_chars_by_initial, load_common_chars, save_filter
 from .config import DATA_DIR, RAW_DIR, ensure_dirs
 from .llm_char_filter import run_bootstrap_char_filter
 from .name_scorer import (
+    build_name_full_round1,
     build_name_score_sample,
     build_name_score_sample_v2,
     build_name_score_sample_v3,
     report_name_scores_combined,
+    score_name_full_round1,
     score_name_sample,
     score_name_sample_v2,
     score_name_sample_v3,
@@ -153,6 +155,22 @@ def build_parser() -> argparse.ArgumentParser:
         "report-name-scores-combined",
         help="Combine scored sample CSVs and generate a merged report",
     )
+    subparsers.add_parser(
+        "build-name-full-round1",
+        help="Build retained/reused/remaining inputs for full round1 name scoring",
+    )
+    score_full_parser = subparsers.add_parser(
+        "score-names-full-round1",
+        help="Run or inspect the full round1 name scoring workflow",
+    )
+    score_full_parser.add_argument("--dry-run", action="store_true", help="Print prompts and batch plan only")
+    score_full_parser.add_argument(
+        "--max-new-batches",
+        type=int,
+        default=None,
+        help="Maximum number of newly called API batches for this run",
+    )
+    score_full_parser.add_argument("--status", action="store_true", help="Show current cached progress without calling the API")
     return parser
 
 
@@ -207,6 +225,18 @@ def main() -> None:
 
     if args.command == "report-name-scores-combined":
         report_name_scores_combined()
+        return
+
+    if args.command == "build-name-full-round1":
+        build_name_full_round1()
+        return
+
+    if args.command == "score-names-full-round1":
+        score_name_full_round1(
+            dry_run=args.dry_run,
+            max_new_batches=args.max_new_batches,
+            status=args.status,
+        )
         return
 
     parser.print_help()
