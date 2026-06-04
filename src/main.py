@@ -170,6 +170,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Maximum number of newly called API batches for this run",
     )
     score_full_parser.add_argument("--status", action="store_true", help="Show current cached progress without calling the API")
+    score_full_parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=None,
+        help="Maximum in-flight full round1 API batches when running in parallel mode",
+    )
+    score_full_parser.add_argument(
+        "--serial",
+        action="store_true",
+        help="Force serial full round1 execution for debugging or comparison",
+    )
     return parser
 
 
@@ -235,6 +246,8 @@ def main() -> None:
             dry_run=args.dry_run,
             max_new_batches=args.max_new_batches,
             status=args.status,
+            concurrency=args.concurrency,
+            serial=args.serial,
         )
         return
 

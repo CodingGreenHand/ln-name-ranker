@@ -45,6 +45,17 @@ DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash").strip() or "de
 BATCH_SIZE = max(1, _get_env_int("BATCH_SIZE", 50))
 MAX_RETRIES = max(1, _get_env_int("MAX_RETRIES", 3))
 REQUEST_SLEEP_SECONDS = max(0.0, _get_env_float("REQUEST_SLEEP_SECONDS", 0.5))
+FULL_ROUND1_CONCURRENCY = max(1, _get_env_int("FULL_ROUND1_CONCURRENCY", 3))
+FULL_ROUND1_MAX_RETRIES = max(1, _get_env_int("FULL_ROUND1_MAX_RETRIES", 5))
+FULL_ROUND1_RETRY_BASE_SECONDS = max(0.0, _get_env_float("FULL_ROUND1_RETRY_BASE_SECONDS", 2.0))
+FULL_ROUND1_RETRY_MAX_SECONDS = max(
+    FULL_ROUND1_RETRY_BASE_SECONDS,
+    _get_env_float("FULL_ROUND1_RETRY_MAX_SECONDS", 60.0),
+)
+FULL_ROUND1_REQUEST_JITTER_SECONDS = max(
+    0.0,
+    _get_env_float("FULL_ROUND1_REQUEST_JITTER_SECONDS", 0.5),
+)
 
 
 def ensure_dirs() -> None:
