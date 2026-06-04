@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -13,6 +14,14 @@ LLM_CHAR_SCORES_PATH = FILTERED_DIR / "llm_char_scores.csv"
 RULE_FILTERED_PATH = FILTERED_DIR / "ln_candidates_rule_filtered.csv"
 RULE_REMOVED_PATH = FILTERED_DIR / "ln_candidates_rule_removed.csv"
 RULE_FILTER_REPORT_PATH = REPORT_DIR / "rule_filter_report.md"
+
+
+@dataclass(frozen=True)
+class OverrideSummary:
+    manual_good_rescued_chars: list[str]
+    manual_good_unused_chars: list[str]
+    manual_soft_unused_chars: list[str]
+    manual_stop_unused_chars: list[str]
 
 
 def _load_csv(path: Path) -> pd.DataFrame:
@@ -43,24 +52,16 @@ def build_effective_scores_df(
 
 
 def _build_char_score_map(scores_df: pd.DataFrame) -> dict[str, dict]:
-    return {
-        row["char"]: row
-        for row in scores_df.to_dict(orient="records")
-    }
+    return {row["char"]: row for row in scores_df.to_dict(orient="records")}
 
 
-def _build_rule_reason(
-    first_override_source: str,
-    second_override_source: str,
-) -> str:
-    parts = ["LLM 单字预筛"]
-
+def _build_rule_reason(first_override_source: str, second_override_source: str) -> str:
+    parts = ["LLM single-char filter"]
     if first_override_source:
-        parts.append(f"第一字使用 {first_override_source}")
+        parts.append(f"first char override={first_override_source}")
     if second_override_source:
-        parts.append(f"第二字使用 {second_override_source}")
-
-    return "；".join(parts)
+        parts.append(f"second char override={second_override_source}")
+    return "; ".join(parts)
 
 
 def _build_rule_row(candidate_row: dict, char_score_map: dict[str, dict]) -> dict:
@@ -88,7 +89,7 @@ def _build_rule_row(candidate_row: dict, char_score_map: dict[str, dict]) -> dic
     if first_effective_category == "stop" or second_effective_category == "stop":
         removed = True
         score = 0
-        reason = f"{reason}；包含 stop 单字"
+        reason = f"{reason}; contains stop char"
     else:
         if first_effective_category == "soft_penalty":
             score -= 20
@@ -115,11 +116,31 @@ def _build_rule_row(candidate_row: dict, char_score_map: dict[str, dict]) -> dic
     }
 
 
+def _build_override_summary(
+    scores_df: pd.DataFrame,
+    effective_scores_df: pd.DataFrame,
+    overrides: ManualOverrides,
+) -> OverrideSummary:
+    score_chars = set(scores_df["char"].tolist())
+    rescued_df = effective_scores_df.loc[
+        (effective_scores_df["override_source"] == "manual_good")
+        & (effective_scores_df["final_category"] != "good")
+    ]
+
+    return OverrideSummary(
+        manual_good_rescued_chars=sorted(rescued_df["char"].tolist()),
+        manual_good_unused_chars=sorted([char for char in overrides.good_chars if char not in score_chars]),
+        manual_soft_unused_chars=sorted([char for char in overrides.soft_penalty_chars if char not in score_chars]),
+        manual_stop_unused_chars=sorted([char for char in overrides.stop_chars if char not in score_chars]),
+    )
+
+
 def _save_rule_filter_report(
     filtered_df: pd.DataFrame,
     removed_df: pd.DataFrame,
     raw_count: int,
     overrides: ManualOverrides,
+    override_summary: OverrideSummary,
 ) -> None:
     kept_count = len(filtered_df)
     removed_count = len(removed_df)
@@ -158,7 +179,6 @@ def _save_rule_filter_report(
         if not filtered_df.empty
         else 0
     )
-
     override_candidate_count = (
         int(
             (
@@ -175,26 +195,38 @@ def _save_rule_filter_report(
     )
 
     top_examples = filtered_df.sort_values(
-        by=["rule_score", "first_name_suitability", "second_name_suitability"],
-        ascending=[False, False, False],
+        by=["rule_score", "first_name_suitability", "second_name_suitability", "name"],
+        ascending=[False, False, False, True],
     ).head(10)
 
     lines = [
         "# Rule Filter Report",
         "",
-        f"- 原始 LN 候选数：{raw_count}",
-        f"- 保留候选数：{kept_count}",
-        f"- 移除候选数：{removed_count}",
-        f"- 保留比例：{keep_ratio:.2%}",
-        f"- removed 中第一字为 stop 的数量：{first_stop_count}",
-        f"- removed 中第二字为 stop 的数量：{second_stop_count}",
-        f"- removed 中两个字都是 stop 的数量：{both_stop_count}",
-        f"- 保留候选中包含 soft_penalty 的数量：{kept_soft_penalty_count}",
-        f"- 保留候选中两个字都是 good 的数量：{kept_both_good_count}",
-        f"- 使用 manual override 的候选数量：{override_candidate_count}",
-        f"- manual override 冲突字数量：{len(overrides.conflicts)}",
+        "## Summary",
         "",
-        "## Top Rule Score 样例",
+        f"- raw LN candidates: {raw_count}",
+        f"- kept LN candidates: {kept_count}",
+        f"- removed LN candidates: {removed_count}",
+        f"- keep ratio: {keep_ratio:.2%}",
+        f"- removed with first char stop: {first_stop_count}",
+        f"- removed with second char stop: {second_stop_count}",
+        f"- removed with both chars stop: {both_stop_count}",
+        f"- kept candidates containing soft_penalty: {kept_soft_penalty_count}",
+        f"- kept candidates with both chars good: {kept_both_good_count}",
+        f"- candidates touched by manual override: {override_candidate_count}",
+        "",
+        "## Manual Override Summary",
+        "",
+        f"- manual_good count: {len(overrides.good_chars)}",
+        f"- manual_soft_penalty count: {len(overrides.soft_penalty_chars)}",
+        f"- manual_stop count: {len(overrides.stop_chars)}",
+        f"- manual_good rescued chars from stop/soft_penalty: {len(override_summary.manual_good_rescued_chars)}",
+        f"- manual_good unused chars outside L/N source set: {len(override_summary.manual_good_unused_chars)}",
+        f"- manual_soft_penalty unused chars outside L/N source set: {len(override_summary.manual_soft_unused_chars)}",
+        f"- manual_stop unused chars outside L/N source set: {len(override_summary.manual_stop_unused_chars)}",
+        f"- manual conflict chars: {len(overrides.conflicts)}",
+        "",
+        "## Top Rule Score Examples",
         "",
         "| name | first_effective_category | second_effective_category | rule_score | rule_reason |",
         "| --- | --- | --- | --- | --- |",
@@ -209,24 +241,52 @@ def _save_rule_filter_report(
     lines.extend(
         [
             "",
-            "## 限制说明",
+            "## Notes",
             "",
-            "本过滤仅表示单字层面的名字适用性预筛，不能判断二字组合是否自然，也不能代表官方命名可能性。",
+            "This stage only applies deterministic filtering from single-character judgments. "
+            "It does not decide whether the full two-character name is natural or official.",
             "",
         ]
     )
 
+    if override_summary.manual_good_rescued_chars:
+        lines.extend(
+            [
+                "## Manual Good Rescued Chars",
+                "",
+                f"- chars: {', '.join(override_summary.manual_good_rescued_chars)}",
+                "",
+            ]
+        )
+
+    unused_sections = [
+        ("Manual Good Unused Chars", override_summary.manual_good_unused_chars),
+        ("Manual Soft Penalty Unused Chars", override_summary.manual_soft_unused_chars),
+        ("Manual Stop Unused Chars", override_summary.manual_stop_unused_chars),
+    ]
+    for title, chars in unused_sections:
+        if not chars:
+            continue
+        lines.extend(
+            [
+                f"## {title}",
+                "",
+                f"- chars: {', '.join(chars)}",
+                "",
+            ]
+        )
+
     if overrides.conflicts:
         lines.extend(
             [
-                "## Manual Override 冲突",
+                "## Manual Override Conflicts",
                 "",
-                "| 字 | 冲突来源 |",
+                "| char | conflict_sources |",
                 "| --- | --- |",
             ]
         )
-        for ch, sources in sorted(overrides.conflicts.items()):
-            lines.append(f"| {ch} | {', '.join(sources)} |")
+        for char, sources in sorted(overrides.conflicts.items()):
+            lines.append(f"| {char} | {', '.join(sources)} |")
         lines.append("")
 
     RULE_FILTER_REPORT_PATH.write_text("\n".join(lines), encoding="utf-8")
@@ -242,6 +302,7 @@ def run_rule_filter(use_llm_char_filter: bool) -> None:
     overrides = load_manual_overrides()
     effective_scores_df = build_effective_scores_df(scores_df, overrides)
     char_score_map = _build_char_score_map(effective_scores_df)
+    override_summary = _build_override_summary(scores_df, effective_scores_df, overrides)
 
     rule_rows = [
         _build_rule_row(candidate_row, char_score_map)
@@ -257,7 +318,13 @@ def run_rule_filter(use_llm_char_filter: bool) -> None:
 
     filtered_df.to_csv(RULE_FILTERED_PATH, index=False, encoding="utf-8-sig")
     removed_df.to_csv(RULE_REMOVED_PATH, index=False, encoding="utf-8-sig")
-    _save_rule_filter_report(filtered_df, removed_df, raw_count=len(candidates_df), overrides=overrides)
+    _save_rule_filter_report(
+        filtered_df,
+        removed_df,
+        raw_count=len(candidates_df),
+        overrides=overrides,
+        override_summary=override_summary,
+    )
 
     print(f"Raw LN candidates: {len(candidates_df)}")
     print(f"Kept LN candidates: {len(filtered_df)}")
@@ -265,7 +332,10 @@ def run_rule_filter(use_llm_char_filter: bool) -> None:
     print(f"Manual good chars: {len(overrides.good_chars)}")
     print(f"Manual soft_penalty chars: {len(overrides.soft_penalty_chars)}")
     print(f"Manual stop chars: {len(overrides.stop_chars)}")
+    print(f"Manual good rescued chars: {len(override_summary.manual_good_rescued_chars)}")
     print(f"Manual conflict chars: {len(overrides.conflicts)}")
+    if override_summary.manual_good_unused_chars:
+        print(f"Manual good chars outside L/N set: {len(override_summary.manual_good_unused_chars)}")
     print(f"Saved {RULE_FILTERED_PATH.relative_to(Path.cwd()).as_posix()}")
     print(f"Saved {RULE_REMOVED_PATH.relative_to(Path.cwd()).as_posix()}")
     print(f"Saved {RULE_FILTER_REPORT_PATH.relative_to(Path.cwd()).as_posix()}")

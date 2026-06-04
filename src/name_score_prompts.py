@@ -13,6 +13,7 @@ def build_name_score_system_prompt() -> str:
 4. 二次元/近未来/幻想风格角色名。
 
 你只根据中文语感、音韵、字形、角色名合理性和游戏命名风格评分。
+只评价输入中的名字，不要补充输入外名字，也不要漏评输入名字。
 不要声称知道官方答案，不要编造爆料信息。
 必须输出合法 json。"""
 
@@ -50,7 +51,7 @@ def build_name_score_user_prompt(names: list[str]) -> str:
         "- idol_fit：0-10\n"
         "- foreign_name_fit：0-10\n"
         "- game_style_fit：0-10\n"
-        "- risk：0-10\n"
+        "- risk：0-10，越高越有问题\n"
         "- final_score：0-100\n"
         "- reason：不超过 20 个汉字\n"
         "示例 json：\n"

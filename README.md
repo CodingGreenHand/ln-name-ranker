@@ -4,13 +4,13 @@
 
 本项目中的“名字”指中文角色显示名，不是狭义的中国式姓名。它可以包括中国式姓名、外国风格译名、艺名、舞台名和代号。
 
-当前仓库已经包含三个阶段：
+当前仓库已经包含四个阶段：
 
 - 第一阶段：按拼音声母生成 `LN` 二字候选
 - 第二阶段：使用 DeepSeek 对单字做预筛
 - 第三阶段：接入人工 override、复核报告和规则过滤
 
-目前仍然不做二字名字级评分，也不声称能预测官方名称。
+目前已经支持二字名字级 LLM sample 评分，但仍然不做 full 名字级评分，也不声称能预测官方名称。
 
 ## 项目目的
 
@@ -49,9 +49,16 @@
 - 支持基于 `effective_category` 的组合规则过滤
 - 为名字级 LLM 评分准备 prompt 草案，但本阶段不调用名字级 LLM
 
+第四阶段：
+
+- 构建分层名字级评分 sample
+- 支持名字级评分 dry-run
+- 对 sample 做真实名字级 LLM 评分与 JSON 校验
+- 输出 sample 评分 CSV 与报告
+
 ## 当前阶段不能做什么
 
-- 不做二字名字级 LLM 评分
+- 不做 full 二字名字级 LLM 评分
 - 不做完整名字排序报告
 - 不默认 full 调用 DeepSeek API
 - 不手写大量 stop chars 或复杂组合过滤规则
@@ -123,6 +130,9 @@ python scripts/test_char_filter_validation.py
 python -m src.main bootstrap-char-filter --full
 python -m src.main review-char-filter
 python -m src.main rule-filter --use-llm-char-filter
+python -m src.main build-name-sample --size 120 --seed 42
+python -m src.main score-names-sample --size 120 --dry-run
+python -m src.main score-names-sample --size 120
 ```
 
 确认 sample 输出正常后，再考虑运行 `--full`。不要直接从 dry-run 跳到 full。
@@ -241,6 +251,12 @@ outputs/scored/char_filter_batches/full/batch_000002.json
 - `outputs/filtered/ln_candidates_rule_removed.csv`
 - `outputs/reports/rule_filter_report.md`
 - `outputs/reports/possible_rescue_chars.md`
+- `outputs/filtered/ln_name_score_sample.csv`
+- `outputs/scored/name_score_batches/sample_120/`
+- `outputs/scored/ln_name_scores_sample.csv`
+- `outputs/scored/name_score_missing.jsonl`
+- `outputs/scored/name_score_failed_batches.jsonl`
+- `outputs/reports/name_score_sample_report.md`
 
 `llm_char_scores.csv` 字段为：
 
@@ -294,7 +310,68 @@ python -m src.main rule-filter --use-llm-char-filter
 python scripts/test_char_filter_validation.py
 ```
 
-名字级评分 prompt 草案已加入代码，但本阶段不会调用名字级 LLM。
+名字级评分 prompt 与 sample 评分流程已加入代码，但当前默认只建议先跑 sample，不建议直接扩大到 full。
+
+## 第四阶段运行方式
+
+构建名字级 sample：
+
+```bash
+python -m src.main build-name-sample --size 120 --seed 42
+```
+
+这个命令只构建 sample，不会调用 DeepSeek。
+
+检查名字级 prompt：
+
+```bash
+python -m src.main score-names-sample --size 120 --dry-run
+```
+
+这个命令只打印 system prompt、第一批 user prompt、batch 数量和 sample 文件路径，不会调用 DeepSeek。
+
+运行名字级 sample 评分：
+
+```bash
+python -m src.main score-names-sample --size 120
+```
+
+这会真实调用 DeepSeek，但只评分 sample，不会对全部候选做 full 名字评分。
+
+推荐运行顺序：
+
+```bash
+python -m src.main generate
+python -m src.main bootstrap-char-filter --full
+python -m src.main review-char-filter
+python -m src.main rule-filter --use-llm-char-filter
+python -m src.main build-name-sample --size 120 --seed 42
+python -m src.main score-names-sample --size 120 --dry-run
+python -m src.main score-names-sample --size 120
+```
+
+名字级评分仍然是中文角色显示名语境，不限于中国式真实姓名。full 名字评分需要单独确认，不建议在本阶段直接扩大到全部候选。
+
+## Sample V2
+
+`sample v2` 更强调译名感、偶像感、二次元/游戏角色感，并尝试压低后字过度集中。
+
+推荐顺序：
+
+```bash
+python -m src.main build-name-sample-v2 --size 240 --seed 42
+python -m src.main score-names-sample-v2 --size 240 --dry-run
+python -m src.main score-names-sample-v2 --size 240
+```
+
+说明：
+
+- `sample v2` 和 `sample 120` 使用独立缓存目录，不会混用
+- `sample v2` 的批次缓存位于 `outputs/scored/name_score_batches/sample_v2_240/`
+- `sample v2` 结果输出到 `outputs/scored/ln_name_scores_sample_v2_240.csv`
+- `sample v2` 报告输出到 `outputs/reports/name_score_sample_v2_240_report.md`
+- `sample v2` 仍然只是 sample，不是 full 名字评分
+- full 名字评分必须另行确认
 
 ## 多音字处理说明
 
@@ -317,3 +394,24 @@ python scripts/test_char_filter_validation.py
 - 自动生成更稳定的 `stop / soft_penalty / good` 字表
 - LN 二字名字级 LLM 批量评分
 - top 候选排序报告
+
+## Sample V2
+
+`sample v2` 用于补强 foreign / idol / game-style 候选覆盖，并尽量降低后字过度集中。
+
+推荐顺序：
+
+```bash
+python -m src.main build-name-sample-v2 --size 240 --seed 42
+python -m src.main score-names-sample-v2 --size 240 --dry-run
+python -m src.main score-names-sample-v2 --size 240
+```
+
+说明：
+
+- `build-name-sample-v2` 只构建 sample，不调用 DeepSeek。
+- `score-names-sample-v2 --dry-run` 只打印 prompt 和 batch 信息。
+- `score-names-sample-v2` 会真实调用 DeepSeek。
+- `sample_v2_240` 的缓存目录是 `outputs/scored/name_score_batches/sample_v2_240/`。
+- `sample_v2` 与 `sample_120` 缓存、CSV、报告彼此独立。
+- `sample_v2` 仍然不是 full 名字评分；full 需要另行确认。

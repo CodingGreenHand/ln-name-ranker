@@ -6,6 +6,15 @@ from .candidate_generator import generate_ln_candidates, load_filtered_chars, sa
 from .char_filter import filter_chars_by_initial, load_common_chars, save_filtered_chars
 from .config import DATA_DIR, RAW_DIR, ensure_dirs
 from .llm_char_filter import run_bootstrap_char_filter
+from .name_scorer import (
+    build_name_score_sample,
+    build_name_score_sample_v2,
+    build_name_score_sample_v3,
+    report_name_scores_combined,
+    score_name_sample,
+    score_name_sample_v2,
+    score_name_sample_v3,
+)
 from .review_char_filter import run_review_char_filter
 from .rule_filter import run_rule_filter
 
@@ -84,6 +93,66 @@ def build_parser() -> argparse.ArgumentParser:
         "review-char-filter",
         help="Review existing single-character filter results and generate possible rescue report",
     )
+    name_sample_parser = subparsers.add_parser(
+        "build-name-sample",
+        help="Build a stratified name-level LLM scoring sample",
+    )
+    name_sample_parser.add_argument("--size", type=int, default=120, help="Target sample size")
+    name_sample_parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducible sampling")
+
+    score_names_parser = subparsers.add_parser(
+        "score-names-sample",
+        help="Score the built name sample with DeepSeek",
+    )
+    score_names_parser.add_argument("--size", type=int, default=120, help="Sample size label for cache scope")
+    score_names_parser.add_argument("--dry-run", action="store_true", help="Print prompts and batch info only")
+    score_names_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Re-run cached name-score batches",
+    )
+    name_sample_v2_parser = subparsers.add_parser(
+        "build-name-sample-v2",
+        help="Build a stratified v2 sample focused on foreign/idol/game-style names",
+    )
+    name_sample_v2_parser.add_argument("--size", type=int, default=240, help="Target v2 sample size")
+    name_sample_v2_parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducible sampling")
+
+    score_names_v2_parser = subparsers.add_parser(
+        "score-names-sample-v2",
+        help="Score the built v2 name sample with DeepSeek",
+    )
+    score_names_v2_parser.add_argument("--size", type=int, default=240, help="V2 sample size label for cache scope")
+    score_names_v2_parser.add_argument("--dry-run", action="store_true", help="Print prompts and batch info only")
+    score_names_v2_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Re-run cached v2 name-score batches",
+    )
+
+    name_sample_v3_parser = subparsers.add_parser(
+        "build-name-sample-v3",
+        help="Build a stratified v3 sample with manual-override-aware diversity controls",
+    )
+    name_sample_v3_parser.add_argument("--size", type=int, default=500, help="Target v3 sample size")
+    name_sample_v3_parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducible sampling")
+
+    score_names_v3_parser = subparsers.add_parser(
+        "score-names-sample-v3",
+        help="Score the built v3 name sample with DeepSeek",
+    )
+    score_names_v3_parser.add_argument("--size", type=int, default=500, help="V3 sample size label for cache scope")
+    score_names_v3_parser.add_argument("--dry-run", action="store_true", help="Print prompts and batch info only")
+    score_names_v3_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Re-run cached v3 name-score batches",
+    )
+
+    subparsers.add_parser(
+        "report-name-scores-combined",
+        help="Combine scored sample CSVs and generate a merged report",
+    )
     return parser
 
 
@@ -110,6 +179,34 @@ def main() -> None:
 
     if args.command == "review-char-filter":
         run_review_char_filter()
+        return
+
+    if args.command == "build-name-sample":
+        build_name_score_sample(size=args.size, seed=args.seed)
+        return
+
+    if args.command == "score-names-sample":
+        score_name_sample(size=args.size, dry_run=args.dry_run, overwrite=args.overwrite)
+        return
+
+    if args.command == "build-name-sample-v2":
+        build_name_score_sample_v2(size=args.size, seed=args.seed)
+        return
+
+    if args.command == "score-names-sample-v2":
+        score_name_sample_v2(size=args.size, dry_run=args.dry_run, overwrite=args.overwrite)
+        return
+
+    if args.command == "build-name-sample-v3":
+        build_name_score_sample_v3(size=args.size, seed=args.seed)
+        return
+
+    if args.command == "score-names-sample-v3":
+        score_name_sample_v3(size=args.size, dry_run=args.dry_run, overwrite=args.overwrite)
+        return
+
+    if args.command == "report-name-scores-combined":
+        report_name_scores_combined()
         return
 
     parser.print_help()
