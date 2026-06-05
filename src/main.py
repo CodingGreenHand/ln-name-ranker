@@ -6,6 +6,7 @@ from .candidate_generator import generate_ln_candidates, load_filtered_chars, sa
 from .char_filter import filter_chars_by_initial, load_common_chars, save_filtered_chars
 from .config import DATA_DIR, RAW_DIR, ensure_dirs
 from .finalize_full_round1 import finalize_name_full_round1
+from .finalize_round2 import finalize_name_round2
 from .full_round1 import build_name_full_round1, score_name_full_round1
 from .llm_char_filter import run_bootstrap_char_filter
 from .name_scorer import (
@@ -17,7 +18,7 @@ from .name_scorer import (
     score_name_sample_v2,
     score_name_sample_v3,
 )
-from .round2_scorer import build_name_round2_input, finalize_name_round2, score_name_round2
+from .round2_scorer import build_name_round2_input, score_name_round2
 from .review_char_filter import run_review_char_filter
 from .rule_filter import run_rule_filter
 
