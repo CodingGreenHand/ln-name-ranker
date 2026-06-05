@@ -328,13 +328,13 @@ python -m src.main build-name-full-round1
 先看 dry-run：
 
 ```bash
-python -m src.main score-names-full-round1 --dry-run
+python -m src.main score-names-full-round1 --dry-run --batch-strategy stratified --batch-seed 42
 ```
 
 推荐分段执行，不要一上来无上限全跑：
 
 ```bash
-python -m src.main score-names-full-round1 --concurrency 5 --max-new-batches 100
+python -m src.main score-names-full-round1 --concurrency 5 --batch-strategy stratified --batch-seed 42 --max-new-batches 100
 python -m src.main score-names-full-round1 --status
 ```
 
@@ -364,14 +364,14 @@ python -m src.main build-name-round2-input
 先看 dry-run / status：
 
 ```bash
-python -m src.main score-names-round2 --dry-run --concurrency 5 --max-new-batches 5
+python -m src.main score-names-round2 --dry-run --concurrency 5 --batch-strategy stratified --batch-seed 42 --max-new-batches 5
 python -m src.main score-names-round2 --status
 ```
 
 再分段执行真实 API：
 
 ```bash
-python -m src.main score-names-round2 --concurrency 5 --max-new-batches 20
+python -m src.main score-names-round2 --concurrency 5 --batch-strategy stratified --batch-seed 42 --max-new-batches 20
 python -m src.main score-names-round2 --status
 ```
 

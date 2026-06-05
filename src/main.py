@@ -193,6 +193,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Force serial full round1 execution for debugging or comparison",
     )
+    score_full_parser.add_argument(
+        "--batch-strategy",
+        choices=["sequential", "shuffled", "stratified"],
+        default=None,
+        help="How to group names into LLM batches",
+    )
+    score_full_parser.add_argument(
+        "--batch-seed",
+        type=int,
+        default=None,
+        help="Random seed used by shuffled/stratified batch grouping",
+    )
     score_round2_parser = subparsers.add_parser(
         "score-names-round2",
         help="Run or inspect the round2 name scoring workflow",
@@ -215,6 +227,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--serial",
         action="store_true",
         help="Force serial round2 execution for debugging or comparison",
+    )
+    score_round2_parser.add_argument(
+        "--batch-strategy",
+        choices=["sequential", "shuffled", "stratified"],
+        default=None,
+        help="How to group names into LLM batches",
+    )
+    score_round2_parser.add_argument(
+        "--batch-seed",
+        type=int,
+        default=None,
+        help="Random seed used by shuffled/stratified batch grouping",
     )
     subparsers.add_parser(
         "finalize-name-round2",
@@ -299,6 +323,8 @@ def main() -> None:
             status=args.status,
             concurrency=args.concurrency,
             serial=args.serial,
+            batch_strategy=args.batch_strategy,
+            batch_seed=args.batch_seed,
         )
         return
 
@@ -309,6 +335,8 @@ def main() -> None:
             status=args.status,
             concurrency=args.concurrency,
             serial=args.serial,
+            batch_strategy=args.batch_strategy,
+            batch_seed=args.batch_seed,
         )
         return
 

@@ -56,6 +56,8 @@ FULL_ROUND1_REQUEST_JITTER_SECONDS = max(
     0.0,
     _get_env_float("FULL_ROUND1_REQUEST_JITTER_SECONDS", 0.5),
 )
+DEFAULT_NAME_BATCH_STRATEGY = "stratified"
+DEFAULT_NAME_BATCH_SEED = 42
 
 
 def ensure_dirs() -> None:

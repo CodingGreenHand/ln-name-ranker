@@ -22,6 +22,7 @@ from .round2_scorer import (
     _latest_run_summary,
     _load_inputs,
     _load_jsonl,
+    _resolve_batch_config,
     _scan_existing_batches,
 )
 
@@ -46,11 +47,22 @@ def _load_optional_jsonl_count(path: Path) -> int:
 
 def _status_summary() -> dict:
     round2_input_df, meta = _load_inputs()
+    resolved_batch_strategy, resolved_batch_seed = _resolve_batch_config(
+        meta,
+        batch_strategy=None,
+        batch_seed=None,
+    )
     prompt_hash = _hash_text(build_round2_system_prompt())
     scan_result = _scan_existing_batches(
         round2_input_df,
-        _build_batches(round2_input_df),
+        _build_batches(
+            round2_input_df,
+            batch_strategy=resolved_batch_strategy,
+            batch_seed=resolved_batch_seed,
+        ),
         prompt_hash,
+        batch_strategy=resolved_batch_strategy,
+        batch_seed=resolved_batch_seed,
         record_cache_hits=False,
         run_id=None,
         concurrency=1,

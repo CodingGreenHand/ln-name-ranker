@@ -13,6 +13,12 @@ from pathlib import Path
 
 import pandas as pd
 
+from .batching import (
+    DEFAULT_BATCH_SEED,
+    DEFAULT_BATCH_STRATEGY,
+    build_batched_name_lists,
+    normalize_batch_strategy,
+)
 from .config import (
     BATCH_SIZE,
     DEEPSEEK_MODEL,
@@ -28,7 +34,7 @@ from .config import (
     ensure_dirs,
 )
 from .deepseek_client import DeepSeekClientError, call_deepseek_json_async, call_deepseek_json_once
-from .name_scorer import _append_jsonl, _chunk_list
+from .name_scorer import _append_jsonl
 from .round2_prompts import build_round2_system_prompt, build_round2_user_prompt
 from .round2_validation import validate_round2_batch_response
 
@@ -206,11 +212,39 @@ def _load_batch_payload(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _build_batches(round2_input_df: pd.DataFrame) -> list[BatchSpec]:
-    return [
-        BatchSpec(batch_index=index, names=names)
-        for index, names in enumerate(_chunk_list(round2_input_df["name"].tolist(), BATCH_SIZE), start=1)
-    ]
+def _resolve_batch_config(
+    meta: dict,
+    *,
+    batch_strategy: str | None,
+    batch_seed: int | None,
+) -> tuple[str, int]:
+    resolved_strategy = normalize_batch_strategy(
+        batch_strategy
+        or meta.get("batch_strategy")
+        or meta.get("default_batch_strategy")
+        or DEFAULT_BATCH_STRATEGY
+    )
+    resolved_seed = int(
+        batch_seed
+        if batch_seed is not None
+        else meta.get("batch_seed", meta.get("default_batch_seed", DEFAULT_BATCH_SEED))
+    )
+    return resolved_strategy, resolved_seed
+
+
+def _build_batches(
+    round2_input_df: pd.DataFrame,
+    *,
+    batch_strategy: str,
+    batch_seed: int,
+) -> list[BatchSpec]:
+    batch_names = build_batched_name_lists(
+        round2_input_df,
+        batch_size=BATCH_SIZE,
+        strategy=batch_strategy,
+        seed=batch_seed,
+    )
+    return [BatchSpec(batch_index=index, names=names) for index, names in enumerate(batch_names, start=1)]
 
 
 def _build_round1_context(round2_input_df: pd.DataFrame, names: list[str]) -> dict:
@@ -246,11 +280,16 @@ def _save_batch_payload(
     user_prompt: str,
     response_payload: dict,
     prompt_hash: str,
+    *,
+    batch_strategy: str,
+    batch_seed: int,
 ) -> dict:
     payload = {
         "batch_index": batch_index,
         "names": names,
         "name_hash": _hash_names(names),
+        "batch_strategy": batch_strategy,
+        "batch_seed": batch_seed,
         "model": response_payload["model"],
         "model_requested": DEEPSEEK_MODEL,
         "prompt_hash": prompt_hash,
@@ -265,7 +304,26 @@ def _save_batch_payload(
     return payload
 
 
-def _compatible_batch(batch_payload: dict, names: list[str], prompt_hash: str) -> bool:
+def _compatible_batch(
+    batch_payload: dict,
+    names: list[str],
+    prompt_hash: str,
+    *,
+    batch_strategy: str,
+    batch_seed: int,
+) -> bool:
+    payload_strategy = normalize_batch_strategy(batch_payload.get("batch_strategy", "sequential"))
+    if payload_strategy != batch_strategy:
+        return False
+    if batch_strategy != "sequential":
+        payload_seed = batch_payload.get("batch_seed")
+        if payload_seed is None:
+            return False
+        try:
+            if int(payload_seed) != int(batch_seed):
+                return False
+        except (TypeError, ValueError):
+            return False
     return (
         isinstance(batch_payload.get("names"), list)
         and batch_payload.get("names") == names
@@ -318,6 +376,8 @@ def _scan_existing_batches(
     batches: list[BatchSpec],
     prompt_hash: str,
     *,
+    batch_strategy: str,
+    batch_seed: int,
     record_cache_hits: bool,
     run_id: str | None,
     concurrency: int,
@@ -341,7 +401,13 @@ def _scan_existing_batches(
         timer_start = time.perf_counter()
         try:
             payload = _load_batch_payload(batch_path)
-            if not _compatible_batch(payload, batch.names, prompt_hash):
+            if not _compatible_batch(
+                payload,
+                batch.names,
+                prompt_hash,
+                batch_strategy=batch_strategy,
+                batch_seed=batch_seed,
+            ):
                 signature_mismatch_batches.append(batch.batch_index)
                 pending_batches.append(batch)
                 continue
@@ -580,6 +646,8 @@ def _write_timing_report(
 
 
 def _execution_plan(meta: dict, *, concurrency: int, serial: bool, pending_batches: list[BatchSpec]) -> None:
+    batch_strategy = meta.get("batch_strategy", meta.get("default_batch_strategy", DEFAULT_BATCH_STRATEGY))
+    batch_seed = int(meta.get("batch_seed", meta.get("default_batch_seed", DEFAULT_BATCH_SEED)))
     batch_preview = ", ".join(str(batch.batch_index) for batch in pending_batches[:10]) or "none"
     lines = [
         "# Round2 Execution Plan",
@@ -593,15 +661,17 @@ def _execution_plan(meta: dict, *, concurrency: int, serial: bool, pending_batch
         f"- cache dir: {ROUND2_BATCH_DIR.relative_to(PROJECT_ROOT).as_posix()}",
         f"- mode: {'serial' if serial else 'parallel'}",
         f"- concurrency: {1 if serial else concurrency}",
+        f"- batch strategy: {batch_strategy}",
+        f"- batch seed: {batch_seed}",
         f"- recommended concurrency: {ROUND2_RECOMMENDED_CONCURRENCY}",
         f"- next pending batch ids: {batch_preview}",
         "",
         "## Commands",
         "",
         "- `python -m src.main build-name-round2-input`",
-        "- `python -m src.main score-names-round2 --dry-run --concurrency 5 --max-new-batches 5`",
+        "- `python -m src.main score-names-round2 --dry-run --concurrency 5 --batch-strategy stratified --batch-seed 42 --max-new-batches 5`",
         "- `python -m src.main score-names-round2 --status`",
-        "- `python -m src.main score-names-round2 --concurrency 5 --max-new-batches 20`",
+        "- `python -m src.main score-names-round2 --concurrency 5 --batch-strategy stratified --batch-seed 42 --max-new-batches 20`",
         "",
         "## Resume",
         "",
@@ -716,6 +786,10 @@ def build_name_round2_input() -> None:
         "prompt_hash": _hash_text(build_round2_system_prompt()),
         "default_concurrency": FULL_ROUND1_CONCURRENCY,
         "recommended_concurrency": ROUND2_RECOMMENDED_CONCURRENCY,
+        "default_batch_strategy": DEFAULT_BATCH_STRATEGY,
+        "default_batch_seed": DEFAULT_BATCH_SEED,
+        "batch_strategy": DEFAULT_BATCH_STRATEGY,
+        "batch_seed": DEFAULT_BATCH_SEED,
     }
 
     round2_input_df.to_csv(ROUND2_INPUT_PATH, index=False, encoding="utf-8-sig")
@@ -726,6 +800,8 @@ def build_name_round2_input() -> None:
         print("Warning: Round2 candidate count is not 1521.")
     print(f"Batch size: {BATCH_SIZE}")
     print(f"Expected round2 batches: {meta['expected_round2_batches']}")
+    print(f"Default batch strategy: {DEFAULT_BATCH_STRATEGY}")
+    print(f"Default batch seed: {DEFAULT_BATCH_SEED}")
     print(f"Saved {ROUND2_INPUT_PATH.relative_to(PROJECT_ROOT).as_posix()}")
     print(f"Saved {ROUND2_META_PATH.relative_to(PROJECT_ROOT).as_posix()}")
 
@@ -811,6 +887,9 @@ def _run_single_batch_serial(
     batch: BatchSpec,
     system_prompt: str,
     prompt_hash: str,
+    *,
+    batch_strategy: str,
+    batch_seed: int,
 ) -> BatchRunResult:
     started_at = _utc_now_iso()
     timer_start = time.perf_counter()
@@ -828,7 +907,13 @@ def _run_single_batch_serial(
         try:
             if batch_path.exists():
                 payload = _load_batch_payload(batch_path)
-                if not _compatible_batch(payload, batch.names, prompt_hash):
+                if not _compatible_batch(
+                    payload,
+                    batch.names,
+                    prompt_hash,
+                    batch_strategy=batch_strategy,
+                    batch_seed=batch_seed,
+                ):
                     _preserve_incompatible_batch(batch_path)
 
             response_payload = call_deepseek_json_once(system_prompt, user_prompt)
@@ -840,6 +925,8 @@ def _run_single_batch_serial(
                 user_prompt,
                 response_payload,
                 prompt_hash,
+                batch_strategy=batch_strategy,
+                batch_seed=batch_seed,
             )
             items, warnings, missing_names, unexpected_names = _validate_payload(
                 batch.batch_index,
@@ -899,6 +986,8 @@ async def _run_single_batch_async(
     system_prompt: str,
     prompt_hash: str,
     *,
+    batch_strategy: str,
+    batch_seed: int,
     semaphore: asyncio.Semaphore,
 ) -> BatchRunResult:
     started_at = _utc_now_iso()
@@ -918,7 +1007,13 @@ async def _run_single_batch_async(
             try:
                 if batch_path.exists():
                     payload = _load_batch_payload(batch_path)
-                    if not _compatible_batch(payload, batch.names, prompt_hash):
+                    if not _compatible_batch(
+                        payload,
+                        batch.names,
+                        prompt_hash,
+                        batch_strategy=batch_strategy,
+                        batch_seed=batch_seed,
+                    ):
                         _preserve_incompatible_batch(batch_path)
 
                 response_payload = await call_deepseek_json_async(system_prompt, user_prompt)
@@ -930,6 +1025,8 @@ async def _run_single_batch_async(
                     user_prompt,
                     response_payload,
                     prompt_hash,
+                    batch_strategy=batch_strategy,
+                    batch_seed=batch_seed,
                 )
                 items, warnings, missing_names, unexpected_names = _validate_payload(
                     batch.batch_index,
@@ -989,12 +1086,22 @@ async def _run_parallel_batches(
     system_prompt: str,
     prompt_hash: str,
     *,
+    batch_strategy: str,
+    batch_seed: int,
     concurrency: int,
 ) -> list[BatchRunResult]:
     semaphore = asyncio.Semaphore(concurrency)
     tasks = [
         asyncio.create_task(
-            _run_single_batch_async(round2_input_df, batch, system_prompt, prompt_hash, semaphore=semaphore)
+            _run_single_batch_async(
+                round2_input_df,
+                batch,
+                system_prompt,
+                prompt_hash,
+                batch_strategy=batch_strategy,
+                batch_seed=batch_seed,
+                semaphore=semaphore,
+            )
         )
         for batch in target_batches
     ]
@@ -1005,13 +1112,17 @@ def _rebuild_outputs_from_cache(
     *,
     round2_input_df: pd.DataFrame,
     prompt_hash: str,
+    batch_strategy: str,
+    batch_seed: int,
     concurrency: int,
     parallel: bool,
 ) -> tuple[CacheScanResult, pd.DataFrame, pd.DataFrame, dict]:
     post_scan = _scan_existing_batches(
         round2_input_df,
-        _build_batches(round2_input_df),
+        _build_batches(round2_input_df, batch_strategy=batch_strategy, batch_seed=batch_seed),
         prompt_hash,
+        batch_strategy=batch_strategy,
+        batch_seed=batch_seed,
         record_cache_hits=False,
         run_id=None,
         concurrency=concurrency,
@@ -1040,13 +1151,26 @@ def score_name_round2(
     status: bool = False,
     concurrency: int | None = None,
     serial: bool = False,
+    batch_strategy: str | None = None,
+    batch_seed: int | None = None,
 ) -> None:
     ensure_dirs()
     ROUND2_BATCH_DIR.mkdir(parents=True, exist_ok=True)
     round2_input_df, meta = _load_inputs()
+    resolved_batch_strategy, resolved_batch_seed = _resolve_batch_config(
+        meta,
+        batch_strategy=batch_strategy,
+        batch_seed=batch_seed,
+    )
+    meta["batch_strategy"] = resolved_batch_strategy
+    meta["batch_seed"] = resolved_batch_seed
     system_prompt = build_round2_system_prompt()
     prompt_hash = _hash_text(system_prompt)
-    batches = _build_batches(round2_input_df)
+    batches = _build_batches(
+        round2_input_df,
+        batch_strategy=resolved_batch_strategy,
+        batch_seed=resolved_batch_seed,
+    )
     resolved_concurrency = 1 if serial else max(1, int(concurrency or FULL_ROUND1_CONCURRENCY))
     parallel = not serial and resolved_concurrency > 1
 
@@ -1056,17 +1180,22 @@ def score_name_round2(
     print(f"Batch cache dir: {ROUND2_BATCH_DIR.relative_to(PROJECT_ROOT).as_posix()}")
     print(f"Mode: {'serial' if serial else 'parallel'}")
     print(f"Concurrency: {resolved_concurrency}")
+    print(f"Batch strategy: {resolved_batch_strategy}")
+    print(f"Batch seed: {resolved_batch_seed}")
 
     initial_scan = _scan_existing_batches(
         round2_input_df,
         batches,
         prompt_hash,
+        batch_strategy=resolved_batch_strategy,
+        batch_seed=resolved_batch_seed,
         record_cache_hits=False,
         run_id=None,
         concurrency=resolved_concurrency,
         parallel=parallel,
     )
     target_batches = _select_batches_for_run(initial_scan.pending_batches, max_new_batches)
+    _write_json(ROUND2_META_PATH, meta)
     _execution_plan(meta, concurrency=resolved_concurrency, serial=serial, pending_batches=initial_scan.pending_batches)
 
     if dry_run:
@@ -1089,6 +1218,8 @@ def score_name_round2(
         post_scan, new_scores_df, partial_df, timing_stats = _rebuild_outputs_from_cache(
             round2_input_df=round2_input_df,
             prompt_hash=prompt_hash,
+            batch_strategy=resolved_batch_strategy,
+            batch_seed=resolved_batch_seed,
             concurrency=resolved_concurrency,
             parallel=parallel,
         )
@@ -1133,7 +1264,14 @@ def score_name_round2(
     if target_batches:
         if serial or resolved_concurrency == 1:
             for batch in target_batches:
-                result = _run_single_batch_serial(round2_input_df, batch, system_prompt, prompt_hash)
+                result = _run_single_batch_serial(
+                    round2_input_df,
+                    batch,
+                    system_prompt,
+                    prompt_hash,
+                    batch_strategy=resolved_batch_strategy,
+                    batch_seed=resolved_batch_seed,
+                )
                 run_results.append(result)
                 _record_batch_timing(run_id=run_id, batch=batch, result=result, concurrency=1, parallel=False)
                 if result.success:
@@ -1151,6 +1289,8 @@ def score_name_round2(
                     target_batches,
                     system_prompt,
                     prompt_hash,
+                    batch_strategy=resolved_batch_strategy,
+                    batch_seed=resolved_batch_seed,
                     concurrency=resolved_concurrency,
                 )
             )
@@ -1178,6 +1318,8 @@ def score_name_round2(
     post_scan, new_scores_df, partial_df, timing_stats = _rebuild_outputs_from_cache(
         round2_input_df=round2_input_df,
         prompt_hash=prompt_hash,
+        batch_strategy=resolved_batch_strategy,
+        batch_seed=resolved_batch_seed,
         concurrency=resolved_concurrency,
         parallel=parallel,
     )
@@ -1213,11 +1355,22 @@ def score_name_round2(
 
 def finalize_name_round2() -> None:
     round2_input_df, meta = _load_inputs()
+    resolved_batch_strategy, resolved_batch_seed = _resolve_batch_config(
+        meta,
+        batch_strategy=None,
+        batch_seed=None,
+    )
     prompt_hash = _hash_text(build_round2_system_prompt())
     scan = _scan_existing_batches(
         round2_input_df,
-        _build_batches(round2_input_df),
+        _build_batches(
+            round2_input_df,
+            batch_strategy=resolved_batch_strategy,
+            batch_seed=resolved_batch_seed,
+        ),
         prompt_hash,
+        batch_strategy=resolved_batch_strategy,
+        batch_seed=resolved_batch_seed,
         record_cache_hits=False,
         run_id=None,
         concurrency=FULL_ROUND1_CONCURRENCY,
