@@ -313,6 +313,9 @@ def _scan_existing_batches(
             _save_missing_names(batch.batch_index, missing_names)
             missing_name_count += len(missing_names)
             unexpected_name_count += len(unexpected_names)
+            if missing_names:
+                pending_batches.append(batch)
+                continue
             validated_rows.extend(items)
             completed_batches.add(batch.batch_index)
 
