@@ -151,16 +151,7 @@ def _classify_exclusion_tier(row: pd.Series) -> str:
 
 
 def _is_round2_candidate(row: pd.Series) -> bool:
-    final_score = float(row["final_score"])
-    foreign_name_fit = float(row["foreign_name_fit"])
-    idol_fit = float(row["idol_fit"])
-    game_style_fit = float(row["game_style_fit"])
-    return (
-        final_score >= 75
-        or (foreign_name_fit >= 8 and final_score >= 70)
-        or (idol_fit >= 8 and final_score >= 70)
-        or (game_style_fit >= 8 and final_score >= 70)
-    )
+    return str(row["exclusion_tier"]) != "明显不可能"
 
 
 def _markdown_table(df: pd.DataFrame, columns: list[str], limit: int) -> list[str]:
