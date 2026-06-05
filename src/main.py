@@ -17,6 +17,7 @@ from .name_scorer import (
     score_name_sample_v2,
     score_name_sample_v3,
 )
+from .round2_scorer import build_name_round2_input, finalize_name_round2, score_name_round2
 from .review_char_filter import run_review_char_filter
 from .rule_filter import run_rule_filter
 
@@ -163,6 +164,10 @@ def build_parser() -> argparse.ArgumentParser:
         "finalize-name-full-round1",
         help="Finalize full round1 outputs and generate exclusion / round2 reports",
     )
+    subparsers.add_parser(
+        "build-name-round2-input",
+        help="Build the round2 input table from finalized full round1 results",
+    )
     score_full_parser = subparsers.add_parser(
         "score-names-full-round1",
         help="Run or inspect the full round1 name scoring workflow",
@@ -185,6 +190,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--serial",
         action="store_true",
         help="Force serial full round1 execution for debugging or comparison",
+    )
+    score_round2_parser = subparsers.add_parser(
+        "score-names-round2",
+        help="Run or inspect the round2 name scoring workflow",
+    )
+    score_round2_parser.add_argument("--dry-run", action="store_true", help="Print prompts and batch plan only")
+    score_round2_parser.add_argument(
+        "--max-new-batches",
+        type=int,
+        default=None,
+        help="Maximum number of newly called API batches for this run",
+    )
+    score_round2_parser.add_argument("--status", action="store_true", help="Show current cached progress without calling the API")
+    score_round2_parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=None,
+        help="Maximum in-flight round2 API batches when running in parallel mode",
+    )
+    score_round2_parser.add_argument(
+        "--serial",
+        action="store_true",
+        help="Force serial round2 execution for debugging or comparison",
+    )
+    subparsers.add_parser(
+        "finalize-name-round2",
+        help="Finalize round2 outputs after all round2 batches are complete",
     )
     return parser
 
@@ -250,6 +282,10 @@ def main() -> None:
         finalize_name_full_round1()
         return
 
+    if args.command == "build-name-round2-input":
+        build_name_round2_input()
+        return
+
     if args.command == "score-names-full-round1":
         score_name_full_round1(
             dry_run=args.dry_run,
@@ -258,6 +294,20 @@ def main() -> None:
             concurrency=args.concurrency,
             serial=args.serial,
         )
+        return
+
+    if args.command == "score-names-round2":
+        score_name_round2(
+            dry_run=args.dry_run,
+            max_new_batches=args.max_new_batches,
+            status=args.status,
+            concurrency=args.concurrency,
+            serial=args.serial,
+        )
+        return
+
+    if args.command == "finalize-name-round2":
+        finalize_name_round2()
         return
 
     parser.print_help()
