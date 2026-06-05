@@ -232,6 +232,33 @@ python -m src.main score-names-full-round1 --status
 - `outputs/reports/name_score_full_round1_execution_plan.md`
 - `outputs/reports/name_score_full_round1_timing_report.md`
 
+### Full round1 完成后的最终汇总
+
+确认 status 已经显示 remaining 为 `0` 后，运行：
+
+```bash
+python -m src.main finalize-name-full-round1
+```
+
+会生成：
+
+- `outputs/scored/ln_name_scores_full_round1.csv`
+- `outputs/scored/ln_name_full_round1_ranked.csv`
+- `outputs/scored/ln_name_high_potential_full_round1.csv`
+- `outputs/scored/ln_name_excluded_full_round1.csv`
+- `outputs/scored/ln_name_round2_candidates.csv`
+- `outputs/reports/name_exclusion_full_round1_report.md`
+
+排除层级说明：
+
+- `明显不可能`
+- `重点候选`
+- `有可能`
+- `中性保留`
+- `低可能`
+
+`round2_candidate` 用于导出下一轮精排候选，但 full round1 的结果依然只是 LLM 语感评分，不代表官方判断。
+
 ## 输出说明
 
 关键输出：

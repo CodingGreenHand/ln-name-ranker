@@ -5,6 +5,7 @@ import argparse
 from .candidate_generator import generate_ln_candidates, load_filtered_chars, save_candidates
 from .char_filter import filter_chars_by_initial, load_common_chars, save_filtered_chars
 from .config import DATA_DIR, RAW_DIR, ensure_dirs
+from .finalize_full_round1 import finalize_name_full_round1
 from .full_round1 import build_name_full_round1, score_name_full_round1
 from .llm_char_filter import run_bootstrap_char_filter
 from .name_scorer import (
@@ -158,6 +159,10 @@ def build_parser() -> argparse.ArgumentParser:
         "build-name-full-round1",
         help="Build retained/reused/remaining inputs for full round1 name scoring",
     )
+    subparsers.add_parser(
+        "finalize-name-full-round1",
+        help="Finalize full round1 outputs and generate exclusion / round2 reports",
+    )
     score_full_parser = subparsers.add_parser(
         "score-names-full-round1",
         help="Run or inspect the full round1 name scoring workflow",
@@ -239,6 +244,10 @@ def main() -> None:
 
     if args.command == "build-name-full-round1":
         build_name_full_round1()
+        return
+
+    if args.command == "finalize-name-full-round1":
+        finalize_name_full_round1()
         return
 
     if args.command == "score-names-full-round1":
