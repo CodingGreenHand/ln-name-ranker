@@ -1,5 +1,49 @@
 # LN Name Ranker
 
+## English Summary
+
+`LN Name Ranker` is a multi-stage pipeline for generating, filtering, scoring, and excluding Chinese two-character `LN` name candidates for game-style character display names.
+
+It is designed for cases where:
+
+- the target name is likely a two-character Chinese display name,
+- the known initials are `L` + `N`,
+- you want broad candidate coverage instead of only a few hand-picked guesses,
+- and you also want systematic exclusion of implausible, awkward, overly plain, or stylistically weak names.
+
+The pipeline includes:
+
+1. raw candidate generation,
+2. single-character LLM pre-filtering,
+3. deterministic rule filtering,
+4. name-level sample validation,
+5. Full Round1 scoring,
+6. Round2 reranking,
+7. and a commonness-neutral supplementary ranking for classic but common translation-style names.
+
+Important:
+
+- This repo contains the code and pipeline logic.
+- It does not contain `outputs/` by default, because generated outputs are ignored by Git.
+- To reproduce the results, you need to run the pipeline locally.
+- All ranking outputs are LLM-based plausibility judgments, not official name confirmations.
+
+## Latest Local Snapshot
+
+- Full Round1 total scored: `31209`
+- Full Round1 excluded: `23156`
+- Round2 candidates: `1521`
+- Round2 shortlist: `175`
+- Commonness-neutral shortlist: `152`
+
+See also:
+
+- `RUN_SUMMARY.md`
+- `outputs/scored/ln_name_round2_shortlist.csv`
+- `outputs/scored/ln_name_commonness_neutral_shortlist.csv`
+- `outputs/reports/name_round2_report.md`
+- `outputs/reports/commonness_neutral_report.md`
+
 `LN Name Ranker` 是一个面向中文二字角色显示名候选挖掘的多阶段流水线。
 
 它的目标不是直接“猜官方答案”，而是系统性地：
