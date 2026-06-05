@@ -5,6 +5,7 @@ import argparse
 from .candidate_generator import generate_ln_candidates, load_filtered_chars, save_candidates
 from .char_filter import filter_chars_by_initial, load_common_chars, save_filtered_chars
 from .config import DATA_DIR, RAW_DIR, ensure_dirs
+from .commonness_neutral_review import build_commonness_neutral_report
 from .finalize_full_round1 import finalize_name_full_round1
 from .finalize_round2 import finalize_name_round2
 from .full_round1 import build_name_full_round1, score_name_full_round1
@@ -219,6 +220,10 @@ def build_parser() -> argparse.ArgumentParser:
         "finalize-name-round2",
         help="Finalize round2 outputs after all round2 batches are complete",
     )
+    subparsers.add_parser(
+        "build-commonness-neutral-report",
+        help="Build a commonness-neutral supplementary ranking without calling the API",
+    )
     return parser
 
 
@@ -309,6 +314,10 @@ def main() -> None:
 
     if args.command == "finalize-name-round2":
         finalize_name_round2()
+        return
+
+    if args.command == "build-commonness-neutral-report":
+        build_commonness_neutral_report()
         return
 
     parser.print_help()

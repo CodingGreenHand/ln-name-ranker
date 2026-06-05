@@ -243,6 +243,22 @@ python -m src.main finalize-name-round2
 
 当前阶段 `finalize-name-round2` 只是一个占位入口；在 Round2 完成前，它会明确提示先把剩余 batch 跑完。
 
+## Commonness-neutral Supplement
+
+如果你想补回“露娜”这类经典、自然、常见但可能被普通姓名/常见译名惩罚压低的名字，可以运行：
+
+```bash
+python -m src.main build-commonness-neutral-report
+```
+
+说明：
+
+- 该命令不调用 API
+- 它不会修改原始 Round2 分数
+- 它会生成不考虑 commonness / ordinary-name 惩罚的替代排序
+- 适合找回经典译名风格的自然候选
+- 最终仍需人工复核
+
 ## Important Outputs
 
 - `outputs/filtered/llm_char_scores.csv`
