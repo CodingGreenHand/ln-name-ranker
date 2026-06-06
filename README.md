@@ -90,6 +90,42 @@ The old pointwise Round2 pipeline is kept for:
 
 It is not the recommended main path for new runs.
 
+## Method Comparison
+
+The repository currently contains two different Round2 approaches.
+
+### Legacy pointwise Round2
+
+Characteristics:
+
+- scores each name more independently,
+- is simpler to understand,
+- is still useful for historical reproducibility,
+- can be affected more strongly by batch composition effects.
+
+Typical use cases:
+
+- reproducing earlier project results,
+- comparing old and new ranking behavior,
+- reading older reports already generated with the pointwise path.
+
+### Current Anchored Listwise Round2 + v2 aggregation
+
+Characteristics:
+
+- evaluates names in relative groups instead of only isolated batches,
+- uses anchors to provide a more stable frame of reference,
+- avoids exposing Round1 scores directly to the Round2 prompt,
+- is better aligned with the current goal of reducing batch effects,
+- produces a richer review structure through `shortlist`, `maybe`, `weak`, and `rejected`.
+
+Why it is now recommended:
+
+- it is more robust against local batch distortion,
+- it gives more useful intermediate review pools,
+- it better supports manual comparison across near-miss candidates,
+- it matches the current project direction and latest local outputs.
+
 ## Latest Local Snapshot
 
 These numbers describe the current local workspace, not files that are guaranteed to be present in a fresh clone:
