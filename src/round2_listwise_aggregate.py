@@ -22,6 +22,8 @@ from .round2_listwise_scorer import (
 LISTWISE_AGGREGATED_V2_PATH = SCORED_DIR / "ln_name_round2_listwise_aggregated_v2.csv"
 LISTWISE_RANKED_V2_PATH = SCORED_DIR / "ln_name_round2_listwise_ranked_v2.csv"
 LISTWISE_SHORTLIST_V2_PATH = SCORED_DIR / "ln_name_round2_listwise_shortlist_v2.csv"
+LISTWISE_MAYBE_V2_PATH = SCORED_DIR / "ln_name_round2_listwise_maybe_v2.csv"
+LISTWISE_WEAK_V2_PATH = SCORED_DIR / "ln_name_round2_listwise_weak_v2.csv"
 LISTWISE_REJECTED_V2_PATH = SCORED_DIR / "ln_name_round2_listwise_rejected_v2.csv"
 LISTWISE_REPORT_V2_PATH = REPORT_DIR / "name_round2_listwise_report_v2.md"
 
@@ -392,20 +394,28 @@ def aggregate_name_round2_listwise() -> None:
     aggregated_df = _aggregate_candidates(input_df, observation_df, meta)
     ranked_df = _sort_ranked(aggregated_df)
     shortlist_df = ranked_df.loc[ranked_df["listwise_decision"].isin({"strong_keep", "keep"})].copy()
+    maybe_df = ranked_df.loc[ranked_df["listwise_decision"] == "maybe"].copy()
+    weak_df = ranked_df.loc[ranked_df["listwise_decision"] == "weak"].copy()
     rejected_df = ranked_df.loc[ranked_df["listwise_decision"] == "reject"].copy()
 
     LISTWISE_AGGREGATED_V2_PATH.parent.mkdir(parents=True, exist_ok=True)
     aggregated_df.to_csv(LISTWISE_AGGREGATED_V2_PATH, index=False, encoding="utf-8-sig")
     ranked_df.to_csv(LISTWISE_RANKED_V2_PATH, index=False, encoding="utf-8-sig")
     shortlist_df.to_csv(LISTWISE_SHORTLIST_V2_PATH, index=False, encoding="utf-8-sig")
+    maybe_df.to_csv(LISTWISE_MAYBE_V2_PATH, index=False, encoding="utf-8-sig")
+    weak_df.to_csv(LISTWISE_WEAK_V2_PATH, index=False, encoding="utf-8-sig")
     rejected_df.to_csv(LISTWISE_REJECTED_V2_PATH, index=False, encoding="utf-8-sig")
     _build_report(ranked_df, meta=meta, status_summary=status_summary)
 
     print(f"Aggregated listwise candidates (v2): {len(aggregated_df)}")
     print(f"Shortlist candidates (v2): {len(shortlist_df)}")
+    print(f"Maybe candidates (v2): {len(maybe_df)}")
+    print(f"Weak candidates (v2): {len(weak_df)}")
     print(f"Rejected candidates (v2): {len(rejected_df)}")
     print(f"Saved {LISTWISE_AGGREGATED_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
     print(f"Saved {LISTWISE_RANKED_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
     print(f"Saved {LISTWISE_SHORTLIST_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
+    print(f"Saved {LISTWISE_MAYBE_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
+    print(f"Saved {LISTWISE_WEAK_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
     print(f"Saved {LISTWISE_REJECTED_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
     print(f"Saved {LISTWISE_REPORT_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
