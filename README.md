@@ -4,62 +4,95 @@
 
 `LN Name Ranker` is a multi-stage pipeline for generating, filtering, scoring, and reranking Chinese two-character `LN` name candidates for game-style character display names.
 
-Current recommended workflow:
+The project is designed for cases where:
+
+- the target display name is likely two Chinese characters,
+- the known initials are `L` + `N`,
+- you want broad candidate coverage instead of only a few hand-picked guesses,
+- and you also want a systematic way to exclude implausible, awkward, weak, or overly risky names.
+
+The current recommended workflow is:
 
 1. generate all raw `L` + `N` two-character candidates,
 2. run single-character LLM prefiltering,
 3. apply deterministic rule filtering with manual overrides,
 4. run Full Round1 name-level scoring,
-5. run the new Anchored Listwise Round2 pipeline,
-6. aggregate to `v2` listwise rankings,
-7. optionally build a commonness-neutral supplementary ranking for classic but common translation-style names.
+5. run Anchored Listwise Round2,
+6. aggregate to the current `v2` listwise outputs,
+7. optionally build a commonness-neutral supplementary ranking.
 
 Important:
 
-- The current recommended Round2 path is `Anchored Listwise Round2 + v2 aggregation`.
-- The older pointwise Round2 pipeline is still in the repo for reference, but is no longer the recommended main path.
-- All results are LLM-based plausibility / ranking judgments, not official name confirmations.
-- `outputs/` is ignored by Git, so reproducing results requires running the pipeline locally.
+- The recommended Round2 path is now `Anchored Listwise Round2 + v2 aggregation`.
+- The older pointwise Round2 pipeline still exists in the repo for historical comparison, but it is no longer the recommended main path.
+- All ranking outputs are LLM-based plausibility judgments, not official name confirmations.
+- `outputs/` is ignored by Git, so reproducing the results requires running the pipeline locally.
 
-## 项目定位
+## Quick Start
 
-这个项目用于系统性挖掘和排除 `LN` 缩写可能对应的中文二字角色显示名。
+If you want the current recommended end-to-end path, use this sequence:
 
-这里的“名字”不是狭义真实姓名，而是中文游戏角色显示名，可能包括：
+```bash
+python -m src.main generate
+python -m src.main bootstrap-char-filter --full
+python -m src.main review-char-filter
+python -m src.main rule-filter --use-llm-char-filter
+python -m src.main build-name-full-round1
+python -m src.main score-names-full-round1 --concurrency 5 --batch-strategy stratified --batch-seed 42 --max-new-batches 100
+python -m src.main score-names-full-round1 --status
+python -m src.main finalize-name-full-round1
+python -m src.main build-name-round2-listwise-input
+python -m src.main build-name-round2-listwise-batches --repeats 2 --candidates-per-batch 15 --anchors-per-batch 5 --seed 42
+python -m src.main score-names-round2-listwise --concurrency 5 --max-new-batches 50
+python -m src.main score-names-round2-listwise --status
+python -m src.main aggregate-name-round2-listwise
+python -m src.main build-commonness-neutral-report
+```
 
-- 中国式二字名
-- 外国风格中文译名
-- 偶像艺名、舞台名、代号
-- 二次元、近未来、幻想风格角色名
+Notes:
 
-项目目标不是“猜官方答案”，而是：
+- The API-scoring commands usually need to be repeated multiple times.
+- Always check `--status` between long runs.
+- Do not assume a single command will finish the whole full run.
 
-1. 尽量完整地保留可能候选。
-2. 系统性排除明显不可能、读感差、风格弱、风险高的名字。
-3. 给人工复核提供更小、更可读的 shortlist / maybe / weak / rejected 名单。
+## What This Project Does
 
-## 当前推荐结论
+This project does not try to directly "guess the official answer."
 
-截至当前本地工作区，推荐把以下流程视为主线：
+Instead, it aims to:
 
-1. `Full Round1`
-2. `Anchored Listwise Round2`
-3. `v2 listwise aggregation`
-4. `commonness-neutral supplementary ranking`
+1. preserve as many plausible `LN` candidates as possible,
+2. systematically remove obviously implausible names,
+3. surface a smaller, more reviewable set of strong, borderline, weak, and rejected candidates,
+4. support human review with multiple ranking views instead of a single hard cutoff.
 
-不再推荐把旧的 pointwise `score-names-round2` / `finalize-name-round2` 作为主要终盘流程。
+Here, "name" means a Chinese game-style character display name. That may include:
 
-旧 pointwise Round2 仍然保留在仓库中，原因是：
+- Sino-style two-character names,
+- Chinese transliterations of foreign-style names,
+- idol or stage names,
+- anime / futuristic / fantasy-flavored display names.
 
-- 便于对比不同方法
-- 便于复现实验历史
-- 便于理解本项目是如何逐步演进到 listwise v2 的
+## Current Recommended Workflow
 
-但如果你今天第一次复现项目，请优先走本文档中的 `Anchored Listwise Round2` 主线。
+The current recommended pipeline is:
+
+1. Full Round1
+2. Anchored Listwise Round2
+3. v2 listwise aggregation
+4. commonness-neutral supplementary ranking
+
+The old pointwise Round2 pipeline is kept for:
+
+- historical reproducibility,
+- method comparison,
+- reading old reports and outputs.
+
+It is not the recommended main path for new runs.
 
 ## Latest Local Snapshot
 
-以下数字是当前工作区的本地快照，不代表仓库克隆后默认自带这些结果：
+These numbers describe the current local workspace, not files that are guaranteed to be present in a fresh clone:
 
 - Full Round1 total scored: `31209`
 - Round2 candidates: `5829`
@@ -70,29 +103,10 @@ Important:
 - Round2 listwise rejected v2: `2506`
 - Commonness-neutral shortlist: `152`
 
-说明：
+Why `5831 > 5829`:
 
-- `5831 > 5829` 是因为 listwise 输入阶段支持 `manual_round2_listwise_include.txt`，会把少量人工关注候选额外并入。
-- 这些结果文件通常只存在于作者本地 `outputs/` 中，不默认随 Git 提交。
-
-## 仓库中有什么
-
-仓库包含：
-
-- 完整源码
-- prompt 构造逻辑
-- JSON 校验逻辑
-- Full Round1 scorer
-- Anchored Listwise Round2 scorer
-- listwise v2 聚合器
-- commonness-neutral 后处理
-- 手工 override / 手工 include 文件
-
-仓库默认不包含：
-
-- 本地 `outputs/` 结果产物
-- `.env` 中的私有配置
-- DeepSeek API key
+- the listwise input stage supports `data/manual_round2_listwise_include.txt`,
+- so a small number of manually watched names may be added on top of the ordinary Round2 candidate pool.
 
 ## Repository Layout
 
@@ -104,7 +118,7 @@ ln_name_ranker/
 │  ├─ manual_soft_penalty_chars.txt
 │  ├─ manual_stop_chars.txt
 │  └─ manual_round2_listwise_include.txt
-├─ outputs/                           # 本地生成物，默认被 Git 忽略
+├─ outputs/                           # local generated artifacts, ignored by Git
 ├─ scripts/
 ├─ src/
 │  ├─ main.py
@@ -114,12 +128,12 @@ ln_name_ranker/
 │  ├─ name_scorer.py
 │  ├─ full_round1.py
 │  ├─ finalize_full_round1.py
-│  ├─ round2_scorer.py                # 旧 pointwise Round2
-│  ├─ finalize_round2.py              # 旧 pointwise Round2 finalize
-│  ├─ round2_listwise_scorer.py       # 当前推荐 Round2
+│  ├─ round2_scorer.py                # legacy pointwise Round2
+│  ├─ finalize_round2.py              # legacy pointwise Round2 finalize
+│  ├─ round2_listwise_scorer.py       # current recommended Round2
 │  ├─ round2_listwise_prompts.py
 │  ├─ round2_listwise_validation.py
-│  ├─ round2_listwise_aggregate.py    # 当前推荐 v2 聚合
+│  ├─ round2_listwise_aggregate.py    # current recommended v2 aggregation
 │  └─ commonness_neutral_review.py
 ├─ .env.example
 ├─ LICENSE
@@ -128,25 +142,25 @@ ln_name_ranker/
 └─ RUN_SUMMARY.md
 ```
 
-## 环境准备
+## Environment Setup
 
-需要：
+Requirements:
 
 - Python 3.10+
 
-安装依赖：
+Install dependencies:
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-复制环境文件：
+Copy the example environment file:
 
 ```bash
 copy .env.example .env
 ```
 
-`.env.example` 当前字段：
+Current `.env.example` fields:
 
 ```env
 DEEPSEEK_API_KEY=replace_me
@@ -161,80 +175,68 @@ FULL_ROUND1_RETRY_MAX_SECONDS=60
 FULL_ROUND1_REQUEST_JITTER_SECONDS=0.5
 ```
 
-说明：
+Notes:
 
-- 不调用 API 的命令不依赖 `DEEPSEEK_API_KEY`
-- 所有真实评分命令都会使用你的本地 `.env`
-- 并发建议从 `3` 或 `5` 开始
-- 遇到 `429` 应降低并发或缩小 `--max-new-batches`
+- Commands that do not call the API do not require `DEEPSEEK_API_KEY`.
+- Real scoring commands use your local `.env`.
+- Start with low concurrency such as `3` or `5`.
+- If you hit `429`, lower concurrency or reduce `--max-new-batches`.
 
-## 当前推荐主流程
-
-### 1. 生成原始候选
+## Stage 1: Raw Candidate Generation
 
 ```bash
 python -m src.main generate
 ```
 
-输出：
+Outputs:
 
 - `outputs/raw/l_chars.csv`
 - `outputs/raw/n_chars.csv`
 - `outputs/raw/ln_candidates_raw.csv`
 
-### 2. 单字 LLM 预筛
+## Stage 2: Single-Character LLM Prefilter
 
-先 dry-run：
+Recommended order:
 
 ```bash
 python -m src.main bootstrap-char-filter --dry-run --sample 20
-```
-
-再做小样本验证：
-
-```bash
 python -m src.main bootstrap-char-filter --sample 5
 python scripts/test_char_filter_validation.py
-```
-
-确认无误后跑 full：
-
-```bash
 python -m src.main bootstrap-char-filter --full
 ```
 
-典型输出：
+Typical outputs:
 
 - `outputs/filtered/llm_char_scores.csv`
 - `outputs/filtered/good_chars.csv`
 - `outputs/filtered/soft_penalty_chars.csv`
 - `outputs/filtered/stop_chars.csv`
 
-### 3. 复核单字结果并应用规则过滤
+## Stage 3: Review and Rule Filter
 
 ```bash
 python -m src.main review-char-filter
 python -m src.main rule-filter --use-llm-char-filter
 ```
 
-这一阶段会综合：
+This stage applies:
 
 - `data/manual_good_chars.txt`
 - `data/manual_soft_penalty_chars.txt`
 - `data/manual_stop_chars.txt`
 
-如果你修改了这些 manual override 文件，需要重新执行这一步。
+If you change those manual override files, rerun this stage.
 
-关键输出：
+Key outputs:
 
 - `outputs/filtered/ln_candidates_rule_filtered.csv`
 - `outputs/reports/rule_filter_report.md`
 
-### 4. 可选：先做名字级 sample 验证
+## Stage 4: Optional Name-Level Sample Validation
 
-如果你是第一次修改 prompt、batching 或验证逻辑，建议先跑 sample。
+If you are modifying prompts, batching, or validation logic, sample runs are still useful.
 
-sample 120：
+Sample 120:
 
 ```bash
 python -m src.main build-name-sample --size 120 --seed 42
@@ -242,7 +244,7 @@ python -m src.main score-names-sample --size 120 --dry-run
 python -m src.main score-names-sample --size 120
 ```
 
-sample v2 240：
+Sample v2 240:
 
 ```bash
 python -m src.main build-name-sample-v2 --size 240 --seed 42
@@ -250,48 +252,43 @@ python -m src.main score-names-sample-v2 --size 240 --dry-run
 python -m src.main score-names-sample-v2 --size 240
 ```
 
-sample v3 500：
+Sample v3 500:
 
 ```bash
 python -m src.main build-name-sample-v3 --size 500 --seed 42
 python -m src.main score-names-sample-v3 --size 500 --dry-run
 python -m src.main score-names-sample-v3 --size 500
-```
-
-合并 sample 报告：
-
-```bash
 python -m src.main report-name-scores-combined
 ```
 
-### 5. Full Round1
+## Stage 5: Full Round1
 
-先构建输入：
+Build inputs:
 
 ```bash
 python -m src.main build-name-full-round1
 ```
 
-建议先 dry-run：
+Recommended dry-run:
 
 ```bash
 python -m src.main score-names-full-round1 --dry-run --batch-strategy stratified --batch-seed 42
 ```
 
-然后分段执行真实 API：
+Recommended real run pattern:
 
 ```bash
 python -m src.main score-names-full-round1 --concurrency 5 --batch-strategy stratified --batch-seed 42 --max-new-batches 100
 python -m src.main score-names-full-round1 --status
 ```
 
-重复直到 `remaining batch: 0`，再 finalize：
+Repeat until `remaining batch: 0`, then finalize:
 
 ```bash
 python -m src.main finalize-name-full-round1
 ```
 
-Full Round1 核心输出：
+Key outputs:
 
 - `outputs/scored/ln_name_scores_full_round1.csv`
 - `outputs/scored/ln_name_full_round1_ranked.csv`
@@ -299,95 +296,95 @@ Full Round1 核心输出：
 - `outputs/scored/ln_name_round2_candidates.csv`
 - `outputs/reports/name_exclusion_full_round1_report.md`
 
-## 当前推荐 Round2：Anchored Listwise Round2
+## Stage 6: Anchored Listwise Round2
 
-这是当前推荐的 Round2 路线。
+This is the current recommended Round2 path.
 
-核心特性：
+Core properties:
 
-- 每个 batch 默认 `15` 个真实候选 + `5` 个 anchor
-- 每个真实候选默认出现 `2` 次
-- prompt 不向 LLM 暴露 Round1 分数、Round1 tier、Round1 rank
-- 更强调相对比较，降低 pointwise 批次效应
-- 支持缓存、并发、resume、dry-run、status
+- each batch uses `15` real candidates + `5` anchors by default,
+- each real candidate appears `2` times by default,
+- the prompt does not expose Round1 scores, Round1 tiers, or Round1 ranks,
+- the method is designed to reduce pointwise batch effects by forcing relative comparison,
+- it supports cache, resume, dry-run, status, and parallel API calls.
 
-### Step 1: 构建 listwise 输入
+### Build listwise input
 
 ```bash
 python -m src.main build-name-round2-listwise-input
 ```
 
-输入：
+Inputs:
 
 - `outputs/scored/ln_name_round2_candidates.csv`
 - `outputs/scored/ln_name_scores_full_round1.csv`
 
-输出：
+Outputs:
 
 - `outputs/filtered/ln_name_round2_listwise_input.csv`
 - `outputs/filtered/ln_name_round2_listwise_meta.json`
 
-manual include 文件：
+Manual include file:
 
 - `data/manual_round2_listwise_include.txt`
 
-它用于把少量人工特别关注的名字强制并入 listwise 输入，即使这些名字不在普通 `round2_candidates` 中。
+That file is used to force in manually watched names even if they are not in the ordinary Round2 candidate set.
 
-### Step 2: 生成 listwise batch 计划
+### Build the listwise batch plan
 
 ```bash
 python -m src.main build-name-round2-listwise-batches --repeats 2 --candidates-per-batch 15 --anchors-per-batch 5 --seed 42
 ```
 
-输出：
+Outputs:
 
 - `outputs/filtered/ln_name_round2_listwise_batch_plan.csv`
 - `outputs/filtered/ln_name_round2_listwise_batch_meta.json`
 - `outputs/filtered/ln_name_round2_listwise_anchors.csv`
 
-### Step 3: dry-run / status
+### Dry-run and status
 
 ```bash
 python -m src.main score-names-round2-listwise --dry-run --concurrency 5 --max-new-batches 5
 python -m src.main score-names-round2-listwise --status
 ```
 
-dry-run 会检查：
+Dry-run checks:
 
-- prompt 是否泄露 Round1 分数
-- batch plan 是否完整
-- 推荐执行命令
-- 预计 batch 数和缓存目录
+- prompt leakage of Round1 signals,
+- batch-plan integrity,
+- expected batch counts,
+- cache directory and suggested commands.
 
-### Step 4: 用户手动执行真实 listwise API batch
+### Real listwise API runs
 
-推荐分段运行：
+Recommended pattern:
 
 ```bash
 python -m src.main score-names-round2-listwise --concurrency 5 --max-new-batches 50
 python -m src.main score-names-round2-listwise --status
 ```
 
-重复直到：
+Repeat until:
 
 ```text
 remaining batch: 0
 ```
 
-说明：
+Notes:
 
-- 支持 resume
-- 已完成 batch 会直接复用
-- 不建议高并发无上限裸跑
-- 不要用多个 key 规避账号级限制
+- Resume is supported.
+- Finished batches are reused.
+- Avoid unbounded high-concurrency runs.
+- Do not try to bypass account-level limits with multiple keys.
 
-### Step 5: 聚合为当前推荐的 v2 结果
+## Stage 7: Aggregate to the Current v2 Outputs
 
 ```bash
 python -m src.main aggregate-name-round2-listwise
 ```
 
-当前这一步会生成 `v2` 聚合结果：
+This generates the current recommended Round2 results:
 
 - `outputs/scored/ln_name_round2_listwise_aggregated_v2.csv`
 - `outputs/scored/ln_name_round2_listwise_ranked_v2.csv`
@@ -397,39 +394,34 @@ python -m src.main aggregate-name-round2-listwise
 - `outputs/scored/ln_name_round2_listwise_rejected_v2.csv`
 - `outputs/reports/name_round2_listwise_report_v2.md`
 
-这些文件就是当前项目最推荐查看的一组 Round2 结果。
+These are the most important Round2 outputs in the current project state.
 
-## commonness-neutral 补充榜
+## Stage 8: Commonness-Neutral Supplementary Ranking
 
-这个步骤不调用 API，只基于已有 Round1 / Round2 结果做确定性后处理。
+This step does not call the API. It is a deterministic post-processing layer built on existing Round1 / Round2 outputs.
 
-适用场景：
+Use it when:
 
-- 你担心一些“经典、自然、常见”的名字被普通姓名感压低
-- 你想额外看一套“经典译名友好榜”
-- 你想找回像 `露娜`、`莉娜` 一类常见但合理的名字
+- you want a friendlier view for classic and common translation-style names,
+- you suspect some natural names were pushed down for being too ordinary,
+- you want an additional manual-review table instead of replacing the main listwise ranking.
 
-运行：
+Run:
 
 ```bash
 python -m src.main build-commonness-neutral-report
 ```
 
-输出：
+Outputs:
 
 - `outputs/scored/ln_name_commonness_neutral_ranked.csv`
 - `outputs/scored/ln_name_commonness_neutral_shortlist.csv`
 - `outputs/scored/ln_name_commonness_neutral_classic_names.csv`
 - `outputs/reports/commonness_neutral_report.md`
 
-注意：
+## Most Important Result Files
 
-- 它不会修改原始 Round2 分数
-- 它只是人工复核的补充榜
-
-## 如果你只关心重要结果在哪里
-
-优先看这些文件：
+If you only want to inspect the key outputs, start here.
 
 ### Full Round1
 
@@ -438,7 +430,7 @@ python -m src.main build-commonness-neutral-report
 - `outputs/scored/ln_name_excluded_full_round1.csv`
 - `outputs/reports/name_exclusion_full_round1_report.md`
 
-### 当前推荐 Round2 主结果
+### Current recommended Round2 outputs
 
 - `outputs/scored/ln_name_round2_listwise_ranked_v2.csv`
 - `outputs/scored/ln_name_round2_listwise_shortlist_v2.csv`
@@ -447,114 +439,80 @@ python -m src.main build-commonness-neutral-report
 - `outputs/scored/ln_name_round2_listwise_rejected_v2.csv`
 - `outputs/reports/name_round2_listwise_report_v2.md`
 
-### commonness-neutral 补充结果
+### Commonness-neutral supplementary outputs
 
 - `outputs/scored/ln_name_commonness_neutral_ranked.csv`
 - `outputs/scored/ln_name_commonness_neutral_shortlist.csv`
 - `outputs/scored/ln_name_commonness_neutral_classic_names.csv`
 - `outputs/reports/commonness_neutral_report.md`
 
-## 人工复核建议
+## Manual Review Suggestions
 
-人工复核时，建议重点看：
+For human review, start with:
 
 1. `shortlist_v2`
-2. `maybe_v2` 前 100-300
-3. `commonness_neutral_shortlist`
-4. `commonness_neutral_classic_names`
+2. the top `100-300` rows of `maybe_v2`
+3. `ln_name_commonness_neutral_shortlist.csv`
+4. `ln_name_commonness_neutral_classic_names.csv`
 
-每个名字可以重点问这些问题：
+Useful review questions:
 
-- 它像不像正式游戏角色显示名
-- 它是“自然经典”，还是“太普通、缺乏辨识度”
-- 它更像角色名，还是更像现实路人名
-- 是否有土味、怪异、口语、负面、读感拧巴的问题
-- 常见是否反而说明它像成熟译名
+- Does the name feel like a formal game character display name?
+- Is it naturally good, or just very ordinary?
+- Does it feel like a character name or a random real-world name?
+- Is there awkwardness, weirdness, negative tone, or poor phonetic flow?
+- If it is common, does that hurt it, or does it instead make it feel like a mature established translation?
 
-建议人工标签：
+Suggested human labels:
 
 - `strong_keep`
 - `keep`
 - `manual_maybe`
 - `drop`
 
-## 缓存、resume 与成本控制
+## Caching, Resume, and Cost Control
 
-- 不要随便使用 `--overwrite`
-- Full Round1 和 Listwise Round2 都支持按 batch 缓存
-- 中断后可直接继续跑
-- 已成功 batch 不应重复调用 API
-- 正式大规模运行前先做 dry-run 和小批量 smoke test
-- 遇到 `429` 时优先降低并发或减小 `--max-new-batches`
+- Do not use `--overwrite` casually.
+- Full Round1 and Listwise Round2 both support per-batch caching.
+- Interrupted runs can be resumed.
+- Successful batches should not be rescored.
+- Run dry-runs and small smoke tests before large live runs.
+- If you hit `429`, lower concurrency or reduce `--max-new-batches`.
 
-## 旧 pointwise Round2：仅供参考
+## Legacy Pointwise Round2
 
-仓库中仍保留以下旧命令：
+The repo still contains the older pointwise Round2 commands:
 
 - `python -m src.main build-name-round2-input`
 - `python -m src.main score-names-round2 ...`
 - `python -m src.main finalize-name-round2`
 
-它们目前属于历史方法，仍可用于：
+Those commands are retained for:
 
-- 复现实验历史
-- 对照不同 Round2 思路
-- 阅读旧报告或旧输出
+- historical reproducibility,
+- comparison against newer methods,
+- reading old reports and older result files.
 
-但不推荐把它作为当前主流程。
-
-如果你只是想得到当前最可靠的项目结果，请使用：
-
-- `build-name-round2-listwise-input`
-- `build-name-round2-listwise-batches`
-- `score-names-round2-listwise`
-- `aggregate-name-round2-listwise`
-
-## 最小复现顺序
-
-如果你要从零完整复现，推荐顺序是：
-
-```bash
-python -m src.main generate
-python -m src.main bootstrap-char-filter --full
-python -m src.main review-char-filter
-python -m src.main rule-filter --use-llm-char-filter
-python -m src.main build-name-full-round1
-python -m src.main score-names-full-round1 --concurrency 5 --batch-strategy stratified --batch-seed 42 --max-new-batches 100
-python -m src.main score-names-full-round1 --status
-python -m src.main finalize-name-full-round1
-python -m src.main build-name-round2-listwise-input
-python -m src.main build-name-round2-listwise-batches --repeats 2 --candidates-per-batch 15 --anchors-per-batch 5 --seed 42
-python -m src.main score-names-round2-listwise --concurrency 5 --max-new-batches 50
-python -m src.main score-names-round2-listwise --status
-python -m src.main aggregate-name-round2-listwise
-python -m src.main build-commonness-neutral-report
-```
-
-注意：
-
-- 上述命令中的真实 API 调用步骤通常需要多次重复执行
-- 每次先看 `--status`
-- 不要假设一次就能跑完整个 full 流程
+They are not the recommended main path anymore.
 
 ## Public Release Notes
 
-如果你准备把项目公开发布，建议同时提供：
+For a public GitHub release, it is helpful to provide:
 
 - `README.md`
 - `LICENSE`
 - `RUN_SUMMARY.md`
-- 一份不含敏感信息的结果快照或 release asset
+- optionally a separately shared results snapshot or release asset
 
-当前仓库已经包含：
+The current repo already includes:
 
 - `LICENSE`
 - `RUN_SUMMARY.md`
 
-## 限制说明
+## Limitations
 
-- 所有名字级结果都只是 LLM 对中文角色显示名语感的判断
-- 结果不能代表官方名称
-- 结果也不能证明某候选真实存在或不存在
-- listwise v2 是相对排序工具，不是事实判定器
-- commonness-neutral 只是补充人工复核，不应机械替代主榜
+- All name-level outputs are LLM-based judgments about plausibility and style.
+- The outputs do not represent any official source.
+- The outputs do not prove that a candidate truly exists or does not exist.
+- Listwise v2 is a relative ranking tool, not a fact verifier.
+- The commonness-neutral ranking is a supplementary manual-review aid, not a replacement for the main ranking.

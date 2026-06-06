@@ -1,57 +1,74 @@
 # Run Summary
 
-Last updated: `2026-06-05`
+Last updated: `2026-06-06`
 
-## Snapshot
+## Status
 
-This repository implements a multi-stage pipeline for generating, filtering, ranking, and excluding Chinese two-character `LN` name candidates for game-style character display names.
+This repository now treats the following as the current recommended main path:
 
-Current local pipeline status:
+1. Full Round1
+2. Anchored Listwise Round2
+3. v2 listwise aggregation
+4. commonness-neutral supplementary ranking
 
-- Full Round1 finalized
-- Round2 finalized
-- Commonness-neutral supplementary ranking generated
+The older pointwise Round2 pipeline is still present in the codebase for historical comparison, but it is no longer the recommended default workflow.
 
-## Latest Counts
+## Current Local Snapshot
 
 - Full Round1 total scored: `31209`
-- Full Round1 excluded: `23156`
-- Full Round1 high potential: `416`
-- Round2 candidates: `1521`
-- Round2 total scored: `1521`
-- Round2 shortlist: `175`
-- Round2 rejected: `412`
-- Commonness-neutral ranked: `1521`
+- Round2 candidates: `5829`
+- Round2 listwise ranked v2: `5831`
+- Round2 listwise shortlist v2: `433`
+- Round2 listwise maybe v2: `1664`
+- Round2 listwise weak v2: `1228`
+- Round2 listwise rejected v2: `2506`
 - Commonness-neutral shortlist: `152`
-- Commonness-neutral classic-name table: `177`
 
-## Most Important Local Outputs
+Why `5831 > 5829`:
 
-Primary review files:
+- `manual_round2_listwise_include.txt` can add a small number of manually watched names into the listwise input.
 
-- `outputs/scored/ln_name_round2_ranked.csv`
-- `outputs/scored/ln_name_round2_shortlist.csv`
-- `outputs/scored/ln_name_round2_rejected.csv`
-- `outputs/reports/name_round2_report.md`
+## Most Important Outputs
 
-Commonness-neutral supplementary files:
+### Full Round1
+
+- `outputs/scored/ln_name_scores_full_round1.csv`
+- `outputs/scored/ln_name_round2_candidates.csv`
+- `outputs/scored/ln_name_excluded_full_round1.csv`
+- `outputs/reports/name_exclusion_full_round1_report.md`
+
+### Current recommended Round2 outputs
+
+- `outputs/scored/ln_name_round2_listwise_ranked_v2.csv`
+- `outputs/scored/ln_name_round2_listwise_shortlist_v2.csv`
+- `outputs/scored/ln_name_round2_listwise_maybe_v2.csv`
+- `outputs/scored/ln_name_round2_listwise_weak_v2.csv`
+- `outputs/scored/ln_name_round2_listwise_rejected_v2.csv`
+- `outputs/reports/name_round2_listwise_report_v2.md`
+
+### Commonness-neutral supplementary outputs
 
 - `outputs/scored/ln_name_commonness_neutral_ranked.csv`
 - `outputs/scored/ln_name_commonness_neutral_shortlist.csv`
 - `outputs/scored/ln_name_commonness_neutral_classic_names.csv`
 - `outputs/reports/commonness_neutral_report.md`
 
-Full Round1 reference files:
+## Recommended Reading Order
 
-- `outputs/scored/ln_name_scores_full_round1.csv`
-- `outputs/scored/ln_name_excluded_full_round1.csv`
-- `outputs/scored/ln_name_round2_candidates.csv`
-- `outputs/reports/name_exclusion_full_round1_report.md`
+If you already have local outputs and want the fastest review path:
 
-## Notes For GitHub Readers
+1. `outputs/scored/ln_name_round2_listwise_shortlist_v2.csv`
+2. `outputs/scored/ln_name_round2_listwise_maybe_v2.csv`
+3. `outputs/reports/name_round2_listwise_report_v2.md`
+4. `outputs/scored/ln_name_commonness_neutral_shortlist.csv`
+5. `outputs/scored/ln_name_commonness_neutral_classic_names.csv`
+6. `outputs/reports/commonness_neutral_report.md`
+
+## Notes for GitHub Readers
 
 - `outputs/` is ignored by Git and is not included in the repository by default.
-- If you want to inspect the actual generated results, you need either:
+- To inspect actual generated results, you need either:
   - a local run of the pipeline, or
   - a separately shared snapshot / release asset.
-- The rankings are LLM-based plausibility judgments for Chinese game-style display names. They do not represent any official naming source.
+- All rankings are LLM-based plausibility judgments for Chinese game-style display names.
+- They do not represent official naming data.
