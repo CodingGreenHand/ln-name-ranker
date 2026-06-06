@@ -278,6 +278,8 @@ def _sort_ranked(df: pd.DataFrame) -> pd.DataFrame:
 
 def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) -> None:
     shortlist_df = ranked_df.loc[ranked_df["listwise_decision"].isin({"strong_keep", "keep"})].copy()
+    maybe_df = ranked_df.loc[ranked_df["listwise_decision"] == "maybe"].copy()
+    weak_df = ranked_df.loc[ranked_df["listwise_decision"] == "weak"].copy()
     rejected_df = ranked_df.loc[ranked_df["listwise_decision"] == "reject"].copy()
     decision_counter = Counter(ranked_df["listwise_decision"].astype(str).tolist())
     best_tier_counter = Counter(ranked_df["best_tier"].astype(str).tolist())
@@ -301,6 +303,8 @@ def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) 
         f"- missing items: {status_summary['missing_items']}",
         f"- unexpected items: {status_summary['unexpected_items']}",
         f"- shortlist count: {len(shortlist_df)}",
+        f"- maybe count: {len(maybe_df)}",
+        f"- weak count: {len(weak_df)}",
         f"- rejected count: {len(rejected_df)}",
         "",
         "## Decision Counts",
@@ -334,6 +338,44 @@ def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) 
     lines.extend(
         _markdown_table(
             shortlist_df,
+            [
+                "rank_round2_listwise_v2",
+                "name",
+                "final_listwise_score",
+                "mean_observation_score",
+                "median_observation_score",
+                "std_observation_score",
+                "relative_confidence",
+                "best_tier",
+                "worst_tier",
+                "listwise_decision",
+            ],
+            100,
+        )
+    )
+    lines.extend(["", "## Maybe Top 100", ""])
+    lines.extend(
+        _markdown_table(
+            maybe_df,
+            [
+                "rank_round2_listwise_v2",
+                "name",
+                "final_listwise_score",
+                "mean_observation_score",
+                "median_observation_score",
+                "std_observation_score",
+                "relative_confidence",
+                "best_tier",
+                "worst_tier",
+                "listwise_decision",
+            ],
+            100,
+        )
+    )
+    lines.extend(["", "## Weak Top 100", ""])
+    lines.extend(
+        _markdown_table(
+            weak_df,
             [
                 "rank_round2_listwise_v2",
                 "name",
