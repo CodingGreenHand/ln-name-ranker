@@ -20,6 +20,12 @@ from .name_scorer import (
     score_name_sample_v3,
 )
 from .round2_scorer import build_name_round2_input, score_name_round2
+from .round2_listwise_aggregate import aggregate_name_round2_listwise
+from .round2_listwise_scorer import (
+    build_name_round2_listwise_batches,
+    build_name_round2_listwise_input,
+    score_name_round2_listwise,
+)
 from .review_char_filter import run_review_char_filter
 from .rule_filter import run_rule_filter
 
@@ -248,6 +254,55 @@ def build_parser() -> argparse.ArgumentParser:
         "build-commonness-neutral-report",
         help="Build a commonness-neutral supplementary ranking without calling the API",
     )
+    subparsers.add_parser(
+        "build-name-round2-listwise-input",
+        help="Build the anchored listwise Round2 input table",
+    )
+    listwise_batch_parser = subparsers.add_parser(
+        "build-name-round2-listwise-batches",
+        help="Build the anchored listwise Round2 batch plan",
+    )
+    listwise_batch_parser.add_argument("--repeats", type=int, default=2, help="How many times each candidate appears")
+    listwise_batch_parser.add_argument(
+        "--candidates-per-batch",
+        type=int,
+        default=15,
+        help="Number of real candidates per listwise batch",
+    )
+    listwise_batch_parser.add_argument(
+        "--anchors-per-batch",
+        type=int,
+        default=5,
+        help="Number of anchors per listwise batch",
+    )
+    listwise_batch_parser.add_argument("--seed", type=int, default=42, help="Random seed for batch planning")
+    listwise_score_parser = subparsers.add_parser(
+        "score-names-round2-listwise",
+        help="Run or inspect the anchored listwise Round2 workflow",
+    )
+    listwise_score_parser.add_argument("--dry-run", action="store_true", help="Print prompts and batch plan only")
+    listwise_score_parser.add_argument(
+        "--max-new-batches",
+        type=int,
+        default=None,
+        help="Maximum number of newly called API batches for this run",
+    )
+    listwise_score_parser.add_argument("--status", action="store_true", help="Show cached progress without calling the API")
+    listwise_score_parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=None,
+        help="Maximum in-flight listwise API batches when running in parallel mode",
+    )
+    listwise_score_parser.add_argument(
+        "--serial",
+        action="store_true",
+        help="Force serial listwise execution for debugging or comparison",
+    )
+    subparsers.add_parser(
+        "aggregate-name-round2-listwise",
+        help="Aggregate anchored listwise Round2 results after all listwise batches are complete",
+    )
     return parser
 
 
@@ -346,6 +401,33 @@ def main() -> None:
 
     if args.command == "build-commonness-neutral-report":
         build_commonness_neutral_report()
+        return
+
+    if args.command == "build-name-round2-listwise-input":
+        build_name_round2_listwise_input()
+        return
+
+    if args.command == "build-name-round2-listwise-batches":
+        build_name_round2_listwise_batches(
+            repeats=args.repeats,
+            candidates_per_batch=args.candidates_per_batch,
+            anchors_per_batch=args.anchors_per_batch,
+            seed=args.seed,
+        )
+        return
+
+    if args.command == "score-names-round2-listwise":
+        score_name_round2_listwise(
+            dry_run=args.dry_run,
+            max_new_batches=args.max_new_batches,
+            status=args.status,
+            concurrency=args.concurrency,
+            serial=args.serial,
+        )
+        return
+
+    if args.command == "aggregate-name-round2-listwise":
+        aggregate_name_round2_listwise()
         return
 
     parser.print_help()

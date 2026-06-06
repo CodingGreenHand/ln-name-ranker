@@ -44,6 +44,58 @@ See also:
 - `outputs/reports/name_round2_report.md`
 - `outputs/reports/commonness_neutral_report.md`
 
+## Anchored Listwise Round2
+
+This repo also includes an independent `Anchored Listwise Round2` mode.
+
+Key properties:
+
+- it does not overwrite the existing pointwise Round2 pipeline or outputs
+- it uses `15` real candidates + `5` anchors per batch by default
+- each real candidate appears `2` times by default
+- the prompt only exposes `name`, `is_anchor`, and `anchor_type`
+- Round1 scores / Round1 tiers are kept in local CSV/meta files for planning and analysis, but are not exposed to the LLM prompt
+- it is intended to reduce pointwise batch effects by forcing relative comparisons
+
+Recommended setup commands:
+
+```bash
+python -m src.main build-name-round2-listwise-input
+python -m src.main build-name-round2-listwise-batches --repeats 2 --candidates-per-batch 15 --anchors-per-batch 5 --seed 42
+python -m src.main score-names-round2-listwise --dry-run --concurrency 5 --max-new-batches 5
+python -m src.main score-names-round2-listwise --status
+```
+
+Then the user can manually run real listwise API batches:
+
+```bash
+python -m src.main score-names-round2-listwise --concurrency 5 --max-new-batches 50
+python -m src.main score-names-round2-listwise --status
+```
+
+Repeat until:
+
+```text
+remaining batch: 0
+```
+
+Then hand the workspace back to Codex for aggregation:
+
+```bash
+python -m src.main aggregate-name-round2-listwise
+```
+
+Notes:
+
+- This is a new mode and does not replace pointwise Round2.
+- In setup phases, Codex should only run `--dry-run` or `--status`, not real API calls.
+- Resume is supported through per-batch JSON cache files.
+- Do not use `--overwrite`.
+- Do not re-run Full Round1 just for this mode.
+- Anchored listwise is a relative ranking tool, not an official answer.
+- The prompt is designed not to expose Round1 scores, tiers, or prior ranking signals.
+- Expected API call count is roughly `ceil(candidate_count * repeats / candidates_per_batch)` and changes if manual include names are added.
+
 `LN Name Ranker` 是一个面向中文二字角色显示名候选挖掘的多阶段流水线。
 
 它的目标不是直接“猜官方答案”，而是系统性地：
