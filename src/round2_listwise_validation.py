@@ -7,6 +7,31 @@ LISTWISE_TIERS = ("S", "A", "B", "C", "D", "E")
 LISTWISE_RISK_NOTES = ("none", "ordinary", "weird", "rare_char", "negative", "awkward", "other")
 LISTWISE_ANCHOR_TYPES = ("strong_anchor", "mid_high_anchor", "mid_anchor", "weak_anchor", "bad_anchor")
 
+ANCHOR_TYPE_ALIASES = {
+    "strong": "strong_anchor",
+    "mid_high": "mid_high_anchor",
+    "mid": "mid_anchor",
+    "weak": "weak_anchor",
+    "bad": "bad_anchor",
+}
+
+TIER_ALIASES = {
+    "A-": "A",
+    "B+": "B",
+    "B-": "B",
+    "C+": "C",
+    "C-": "C",
+    "D+": "D",
+    "D-": "D",
+}
+
+RISK_NOTE_ALIASES = {
+    "rare": "rare_char",
+    "odd": "other",
+    "weak": "other",
+    "weird_rare": "other",
+}
+
 
 LISTWISE_ITEM_VALIDATOR = Draft7Validator(
     {
@@ -58,6 +83,7 @@ def _coerce_anchor_type_list(value: object) -> list[str]:
         anchor_type = str(item).strip()
         if not anchor_type:
             continue
+        anchor_type = ANCHOR_TYPE_ALIASES.get(anchor_type, anchor_type)
         if anchor_type not in LISTWISE_ANCHOR_TYPES:
             raise ValueError(f"invalid anchor type: {anchor_type}")
         normalized.append(anchor_type)
@@ -79,16 +105,19 @@ def _normalize_listwise_item(raw_item: dict, batch_names: set[str]) -> dict:
             f"within_tier_rank is not a positive integer: {raw_item.get('within_tier_rank')!r}"
         ) from exc
     if within_tier_rank < 1:
-        raise ValueError(f"within_tier_rank must be >= 1: {within_tier_rank}")
+        within_tier_rank = 1
 
     normalized_item = {
         "name": name,
-        "tier": str(raw_item.get("tier", "")).strip(),
+        "tier": TIER_ALIASES.get(str(raw_item.get("tier", "")).strip(), str(raw_item.get("tier", "")).strip()),
         "within_tier_rank": within_tier_rank,
         "relative_comment": str(raw_item.get("relative_comment", "")).strip(),
         "above_anchor_types": _coerce_anchor_type_list(raw_item.get("above_anchor_types")),
         "below_anchor_types": _coerce_anchor_type_list(raw_item.get("below_anchor_types")),
-        "risk_note": str(raw_item.get("risk_note", "")).strip(),
+        "risk_note": RISK_NOTE_ALIASES.get(
+            str(raw_item.get("risk_note", "")).strip(),
+            str(raw_item.get("risk_note", "")).strip(),
+        ),
     }
 
     errors = sorted(LISTWISE_ITEM_VALIDATOR.iter_errors(normalized_item), key=lambda error: list(error.path))

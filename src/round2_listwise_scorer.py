@@ -1235,24 +1235,27 @@ def _run_single_batch_serial(batch: BatchSpec, system_prompt: str, prompt_hash: 
                 payload = _load_batch_payload(batch_path)
                 if _compatible_batch(payload, batch, prompt_hash):
                     rows, warnings, missing_names, unexpected_names = _validate_payload(batch, payload.get("response_json", {}))
-                    return BatchRunResult(
-                        batch_index=batch.batch_index,
-                        rows=rows,
-                        missing_names=missing_names,
-                        unexpected_names=unexpected_names,
-                        warnings=warnings,
-                        success=True,
-                        failed=False,
-                        error_message="",
-                        attempt_count=attempt_count,
-                        retry_count=retry_count,
-                        rate_limited_count=rate_limited_count,
-                        elapsed_seconds=time.perf_counter() - timer_start,
-                        started_at=started_at,
-                        ended_at=_utc_now_iso(),
-                        api_called=False,
-                        cache_hit=True,
-                    )
+                    if missing_names:
+                        _preserve_incompatible_batch(batch_path)
+                    else:
+                        return BatchRunResult(
+                            batch_index=batch.batch_index,
+                            rows=rows,
+                            missing_names=missing_names,
+                            unexpected_names=unexpected_names,
+                            warnings=warnings,
+                            success=True,
+                            failed=False,
+                            error_message="",
+                            attempt_count=attempt_count,
+                            retry_count=retry_count,
+                            rate_limited_count=rate_limited_count,
+                            elapsed_seconds=time.perf_counter() - timer_start,
+                            started_at=started_at,
+                            ended_at=_utc_now_iso(),
+                            api_called=False,
+                            cache_hit=True,
+                        )
                 _preserve_incompatible_batch(batch_path)
 
             response_payload = call_deepseek_json_once(system_prompt, user_prompt)
@@ -1334,24 +1337,27 @@ async def _run_single_batch_async(
                             batch,
                             payload.get("response_json", {}),
                         )
-                        return BatchRunResult(
-                            batch_index=batch.batch_index,
-                            rows=rows,
-                            missing_names=missing_names,
-                            unexpected_names=unexpected_names,
-                            warnings=warnings,
-                            success=True,
-                            failed=False,
-                            error_message="",
-                            attempt_count=attempt_count,
-                            retry_count=retry_count,
-                            rate_limited_count=rate_limited_count,
-                            elapsed_seconds=time.perf_counter() - timer_start,
-                            started_at=started_at,
-                            ended_at=_utc_now_iso(),
-                            api_called=False,
-                            cache_hit=True,
-                        )
+                        if missing_names:
+                            _preserve_incompatible_batch(batch_path)
+                        else:
+                            return BatchRunResult(
+                                batch_index=batch.batch_index,
+                                rows=rows,
+                                missing_names=missing_names,
+                                unexpected_names=unexpected_names,
+                                warnings=warnings,
+                                success=True,
+                                failed=False,
+                                error_message="",
+                                attempt_count=attempt_count,
+                                retry_count=retry_count,
+                                rate_limited_count=rate_limited_count,
+                                elapsed_seconds=time.perf_counter() - timer_start,
+                                started_at=started_at,
+                                ended_at=_utc_now_iso(),
+                                api_called=False,
+                                cache_hit=True,
+                            )
                     _preserve_incompatible_batch(batch_path)
 
                 response_payload = await call_deepseek_json_async(system_prompt, user_prompt)
