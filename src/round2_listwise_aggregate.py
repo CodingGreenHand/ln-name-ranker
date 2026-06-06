@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import statistics
 from collections import Counter
 from pathlib import Path
 
@@ -18,13 +19,13 @@ from .round2_listwise_scorer import (
 )
 
 
-LISTWISE_AGGREGATED_PATH = SCORED_DIR / "ln_name_round2_listwise_aggregated.csv"
-LISTWISE_RANKED_PATH = SCORED_DIR / "ln_name_round2_listwise_ranked.csv"
-LISTWISE_SHORTLIST_PATH = SCORED_DIR / "ln_name_round2_listwise_shortlist.csv"
-LISTWISE_REJECTED_PATH = SCORED_DIR / "ln_name_round2_listwise_rejected.csv"
-LISTWISE_REPORT_PATH = REPORT_DIR / "name_round2_listwise_report.md"
+LISTWISE_AGGREGATED_V2_PATH = SCORED_DIR / "ln_name_round2_listwise_aggregated_v2.csv"
+LISTWISE_RANKED_V2_PATH = SCORED_DIR / "ln_name_round2_listwise_ranked_v2.csv"
+LISTWISE_SHORTLIST_V2_PATH = SCORED_DIR / "ln_name_round2_listwise_shortlist_v2.csv"
+LISTWISE_REJECTED_V2_PATH = SCORED_DIR / "ln_name_round2_listwise_rejected_v2.csv"
+LISTWISE_REPORT_V2_PATH = REPORT_DIR / "name_round2_listwise_report_v2.md"
 
-TIER_SCORE_MAP = {
+TIER_BASE_MAP = {
     "S": 100.0,
     "A": 85.0,
     "B": 70.0,
@@ -33,6 +34,15 @@ TIER_SCORE_MAP = {
     "E": 10.0,
 }
 TIER_ORDER = ["S", "A", "B", "C", "D", "E"]
+RISK_NOTE_PENALTY_MAP = {
+    "none": 0.0,
+    "ordinary": 2.0,
+    "awkward": 5.0,
+    "weird": 6.0,
+    "rare_char": 5.0,
+    "negative": 8.0,
+    "other": 3.0,
+}
 
 
 def _load_csv(path: Path) -> pd.DataFrame:
@@ -62,6 +72,73 @@ def _parse_json_list(value: object) -> list[str]:
     return [str(parsed).strip()]
 
 
+def _clip(value: float, lower: float, upper: float) -> float:
+    return float(max(lower, min(upper, value)))
+
+
+def _tier_rank(tier: str) -> int:
+    try:
+        return TIER_ORDER.index(tier)
+    except ValueError:
+        return len(TIER_ORDER)
+
+
+def _within_tier_bonus(within_tier_rank: int, tier_size: int) -> float:
+    if tier_size <= 1:
+        return 0.0
+    bonus = 4.0 - (8.0 * (within_tier_rank - 1) / (tier_size - 1))
+    return float(round(_clip(bonus, -4.0, 4.0), 6))
+
+
+def _anchor_bonus(row: pd.Series) -> float:
+    above = set(_parse_json_list(row.get("above_anchor_types", "")))
+    below = set(_parse_json_list(row.get("below_anchor_types", "")))
+    bonus = 0.0
+    if "strong_anchor" in above:
+        bonus += 6.0
+    if "mid_high_anchor" in above:
+        bonus += 4.0
+    if "mid_anchor" in above:
+        bonus += 2.0
+    if "mid_anchor" in below:
+        bonus -= 3.0
+    if "weak_anchor" in below:
+        bonus -= 6.0
+    if "bad_anchor" in below:
+        bonus -= 8.0
+    return float(round(_clip(bonus, -8.0, 8.0), 6))
+
+
+def _risk_note_penalty(risk_note: str) -> float:
+    return float(RISK_NOTE_PENALTY_MAP.get(str(risk_note).strip(), 3.0))
+
+
+def _relative_confidence(std_value: float) -> float:
+    return float(round(_clip(1.0 - (std_value / 35.0), 0.0, 1.0), 6))
+
+
+def _final_listwise_score(mean_value: float, median_value: float, std_value: float) -> float:
+    final_score = (
+        0.60 * mean_value
+        + 0.25 * median_value
+        + 0.15 * (mean_value - 0.5 * std_value)
+        - min(8.0, 0.25 * std_value)
+    )
+    return float(round(_clip(final_score, 0.0, 100.0), 6))
+
+
+def _listwise_decision(final_score: float, worst_tier: str, best_tier: str, confidence: float) -> str:
+    if final_score >= 85.0 and worst_tier in {"S", "A", "B"} and confidence >= 0.65:
+        return "strong_keep"
+    if final_score >= 75.0 and worst_tier != "E":
+        return "keep"
+    if final_score >= 60.0 or best_tier in {"S", "A"}:
+        return "maybe"
+    if final_score >= 45.0:
+        return "weak"
+    return "reject"
+
+
 def _markdown_table(df: pd.DataFrame, columns: list[str], limit: int) -> list[str]:
     if df.empty:
         return ["none"]
@@ -81,116 +158,71 @@ def _counter_lines(counter: Counter[str], limit: int) -> list[str]:
     return [f"- {key}: {value}" for key, value in counter.most_common(limit)]
 
 
-def _tier_rank(tier: str) -> int:
-    try:
-        return TIER_ORDER.index(tier)
-    except ValueError:
-        return len(TIER_ORDER)
-
-
-def _anchor_adjustment(row: pd.Series) -> float:
-    above = set(_parse_json_list(row.get("above_anchor_types", "")))
-    below = set(_parse_json_list(row.get("below_anchor_types", "")))
-    adjustment = 0.0
-    if "mid_high_anchor" in above:
-        adjustment += 5.0
-    if "strong_anchor" in above:
-        adjustment += 8.0
-    if "mid_anchor" in below:
-        adjustment -= 5.0
-    if "weak_anchor" in below or "bad_anchor" in below:
-        adjustment -= 8.0
-    return adjustment
-
-
-def _relative_confidence(scores: list[float]) -> float:
-    if not scores:
-        return 0.0
-    if len(scores) == 1:
-        return 60.0
-    spread = max(scores) - min(scores)
-    confidence = 100.0 - spread
-    return float(max(0.0, min(100.0, round(confidence, 4))))
-
-
-def _within_tier_percentile(within_tier_rank: int, tier_size: int) -> float:
-    if tier_size <= 1:
-        return 1.0
-    percentile = 1.0 - ((within_tier_rank - 1) / (tier_size - 1))
-    return float(max(0.0, min(1.0, round(percentile, 6))))
-
-
-def _listwise_decision(avg_tier_score: float, best_tier: str, worst_tier: str, tiers: list[str]) -> str:
-    if avg_tier_score >= 85 and best_tier in {"S", "A"} and worst_tier in {"S", "A", "B"}:
-        return "strong_keep"
-    if avg_tier_score >= 75 or (any(tier in {"S", "A"} for tier in tiers) and worst_tier != "E"):
-        return "keep"
-    if avg_tier_score >= 60 or any(tier == "A" for tier in tiers):
-        return "maybe"
-    if avg_tier_score >= 45:
-        return "weak"
-    return "reject"
-
-
-def _build_aggregated_df(input_df: pd.DataFrame, raw_df: pd.DataFrame, meta: dict) -> pd.DataFrame:
+def _prepare_observations(raw_df: pd.DataFrame) -> pd.DataFrame:
     working_df = raw_df.copy()
     working_df["within_tier_rank"] = pd.to_numeric(working_df["within_tier_rank"], errors="raise")
     working_df["tier_size_in_batch"] = (
         working_df.groupby(["batch_id", "tier"])["name"].transform("size").astype(int)
     )
-    working_df["within_tier_percentile"] = working_df.apply(
-        lambda row: _within_tier_percentile(int(row["within_tier_rank"]), int(row["tier_size_in_batch"])),
+    working_df["tier_base"] = working_df["tier"].map(TIER_BASE_MAP).astype(float)
+    working_df["within_tier_bonus"] = working_df.apply(
+        lambda row: _within_tier_bonus(int(row["within_tier_rank"]), int(row["tier_size_in_batch"])),
         axis=1,
     )
+    working_df["anchor_bonus"] = working_df.apply(_anchor_bonus, axis=1)
+    working_df["risk_note_penalty"] = working_df["risk_note"].astype(str).map(_risk_note_penalty)
+    working_df["observation_score"] = (
+        working_df["tier_base"]
+        + working_df["within_tier_bonus"]
+        + working_df["anchor_bonus"]
+        - working_df["risk_note_penalty"]
+    ).apply(lambda value: float(round(value, 6)))
+    return working_df
 
-    candidate_df = working_df.loc[working_df["source"].astype(str) == "candidate"].copy()
+
+def _aggregate_candidates(input_df: pd.DataFrame, observation_df: pd.DataFrame, meta: dict) -> pd.DataFrame:
+    candidate_df = observation_df.loc[observation_df["source"].astype(str) == "candidate"].copy()
     if candidate_df.empty:
         raise ValueError("No candidate observations found in listwise raw items.")
 
-    candidate_df["tier"] = candidate_df["tier"].astype(str)
-    candidate_df["tier_score"] = candidate_df["tier"].map(TIER_SCORE_MAP).astype(float)
-    candidate_df["within_tier_rank"] = pd.to_numeric(candidate_df["within_tier_rank"], errors="raise")
-    candidate_df["anchor_adjustment"] = candidate_df.apply(_anchor_adjustment, axis=1)
-
     aggregated_rows: list[dict] = []
     for name, group in candidate_df.groupby("name", sort=False):
-        tier_list = group["tier"].astype(str).tolist()
-        tier_scores = group["tier_score"].astype(float).tolist()
-        avg_tier_score = float(round(sum(tier_scores) / len(tier_scores), 4))
-        avg_within_tier_percentile = float(round(group["within_tier_percentile"].mean(), 6))
-        avg_anchor_adjustment = float(round(group["anchor_adjustment"].mean(), 4))
-        anchor_adjusted_score = float(max(0.0, min(100.0, round(avg_tier_score + avg_anchor_adjustment, 4))))
-        best_tier = min(tier_list, key=_tier_rank)
-        worst_tier = max(tier_list, key=_tier_rank)
-        decision = _listwise_decision(avg_tier_score, best_tier, worst_tier, tier_list)
+        scores = group["observation_score"].astype(float).tolist()
+        mean_score = float(round(statistics.mean(scores), 6))
+        median_score = float(round(statistics.median(scores), 6))
+        std_score = float(round(statistics.pstdev(scores) if len(scores) > 1 else 0.0, 6))
+        best_tier = min(group["tier"].astype(str).tolist(), key=_tier_rank)
+        worst_tier = max(group["tier"].astype(str).tolist(), key=_tier_rank)
+        confidence = _relative_confidence(std_score)
+        final_score = _final_listwise_score(mean_score, median_score, std_score)
+        decision = _listwise_decision(final_score, worst_tier, best_tier, confidence)
+        tier_counter = Counter(group["tier"].astype(str).tolist())
+        risk_counter = Counter(group["risk_note"].astype(str).tolist())
         reasons = [str(value).strip() for value in group["relative_comment"].tolist() if str(value).strip()]
-        risk_notes = [str(value).strip() for value in group["risk_note"].tolist() if str(value).strip()]
-        risk_counter = Counter(risk_notes)
-        tier_counter = Counter(tier_list)
-        best_rank = int(group["within_tier_rank"].min())
-        worst_rank = int(group["within_tier_rank"].max())
-        observation_count = int(len(group))
-        expected_repeats = int(meta.get("repeats", observation_count))
         aggregated_rows.append(
             {
                 "name": name,
-                "listwise_observations": observation_count,
-                "expected_repeats": expected_repeats,
-                "observation_coverage": round(observation_count / expected_repeats, 4) if expected_repeats else 0.0,
+                "listwise_observations": int(len(group)),
+                "expected_repeats": int(meta.get("repeats", len(group))),
+                "observation_coverage": round(len(group) / int(meta.get("repeats", len(group))), 4)
+                if int(meta.get("repeats", len(group)))
+                else 0.0,
                 "tier_counts": json.dumps({tier: tier_counter.get(tier, 0) for tier in TIER_ORDER}, ensure_ascii=False),
-                "avg_tier_score": avg_tier_score,
-                "avg_within_tier_percentile": avg_within_tier_percentile,
-                "best_within_tier_percentile": float(round(group["within_tier_percentile"].max(), 6)),
-                "worst_within_tier_percentile": float(round(group["within_tier_percentile"].min(), 6)),
-                "anchor_adjustment_avg": avg_anchor_adjustment,
-                "anchor_adjusted_score": anchor_adjusted_score,
-                "relative_confidence": _relative_confidence(tier_scores),
                 "best_tier": best_tier,
                 "worst_tier": worst_tier,
-                "best_within_tier_rank": best_rank,
-                "worst_within_tier_rank": worst_rank,
+                "best_within_tier_rank": int(group["within_tier_rank"].min()),
+                "worst_within_tier_rank": int(group["within_tier_rank"].max()),
+                "mean_observation_score": mean_score,
+                "median_observation_score": median_score,
+                "std_observation_score": std_score,
+                "relative_confidence": confidence,
+                "final_listwise_score": final_score,
                 "risk_notes": json.dumps(dict(risk_counter), ensure_ascii=False),
                 "risk_note_majority": risk_counter.most_common(1)[0][0] if risk_counter else "",
+                "avg_tier_base": float(round(group["tier_base"].mean(), 6)),
+                "avg_within_tier_bonus": float(round(group["within_tier_bonus"].mean(), 6)),
+                "avg_anchor_bonus": float(round(group["anchor_bonus"].mean(), 6)),
+                "avg_risk_note_penalty": float(round(group["risk_note_penalty"].mean(), 6)),
                 "relative_comments": json.dumps(reasons, ensure_ascii=False),
                 "sample_comments": " | ".join(reasons[:3]),
                 "listwise_decision": decision,
@@ -202,20 +234,18 @@ def _build_aggregated_df(input_df: pd.DataFrame, raw_df: pd.DataFrame, meta: dic
     missing_names = merged_df.loc[merged_df["listwise_observations"].isna(), "name"].tolist()
     if missing_names:
         preview = ", ".join(missing_names[:10])
-        raise ValueError(f"Missing aggregated listwise rows for {len(missing_names)} names: {preview}")
+        raise ValueError(f"Missing aggregated rows for {len(missing_names)} names: {preview}")
     return merged_df
 
 
 def _sort_ranked(df: pd.DataFrame) -> pd.DataFrame:
     ranked_df = df.copy()
     numeric_columns = [
-        "avg_tier_score",
-        "avg_within_tier_percentile",
-        "best_within_tier_percentile",
-        "worst_within_tier_percentile",
-        "anchor_adjusted_score",
+        "final_listwise_score",
+        "mean_observation_score",
+        "median_observation_score",
+        "std_observation_score",
         "relative_confidence",
-        "listwise_observations",
         "r1_final_score",
         "r1_risk",
         "rule_score",
@@ -227,20 +257,20 @@ def _sort_ranked(df: pd.DataFrame) -> pd.DataFrame:
     ranked_df["__worst_tier_rank"] = ranked_df["worst_tier"].astype(str).map(_tier_rank)
     ranked_df = ranked_df.sort_values(
         [
-            "avg_tier_score",
-            "avg_within_tier_percentile",
+            "final_listwise_score",
+            "relative_confidence",
+            "mean_observation_score",
+            "median_observation_score",
             "__best_tier_rank",
             "__worst_tier_rank",
-            "relative_confidence",
-            "anchor_adjusted_score",
             "r1_final_score",
             "r1_risk",
             "rule_score",
             "name",
         ],
-        ascending=[False, False, True, True, False, False, False, True, False, True],
+        ascending=[False, False, False, False, True, True, False, True, False, True],
     ).drop(columns=["__best_tier_rank", "__worst_tier_rank"]).reset_index(drop=True)
-    ranked_df.insert(0, "rank_round2_listwise", ranked_df.index + 1)
+    ranked_df.insert(0, "rank_round2_listwise_v2", ranked_df.index + 1)
     return ranked_df
 
 
@@ -252,13 +282,10 @@ def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) 
     worst_tier_counter = Counter(ranked_df["worst_tier"].astype(str).tolist())
     second_char_counter = Counter(ranked_df.head(100)["second_char"].astype(str).tolist())
     first_char_counter = Counter(ranked_df.head(100)["first_char"].astype(str).tolist())
-    manual_counter = Counter(ranked_df["manual_included"].astype(str).tolist())
-    timing_excerpt = ""
-    if LISTWISE_TIMING_REPORT_PATH.exists():
-        timing_excerpt = LISTWISE_TIMING_REPORT_PATH.read_text(encoding="utf-8")
+    timing_excerpt = LISTWISE_TIMING_REPORT_PATH.read_text(encoding="utf-8") if LISTWISE_TIMING_REPORT_PATH.exists() else ""
 
     lines: list[str] = [
-        "# Round2 Listwise Report",
+        "# Round2 Listwise Report V2",
         "",
         "## Summary",
         "",
@@ -287,14 +314,16 @@ def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) 
         _markdown_table(
             ranked_df,
             [
-                "rank_round2_listwise",
+                "rank_round2_listwise_v2",
                 "name",
-                "listwise_decision",
-                "avg_tier_score",
-                "avg_within_tier_percentile",
+                "final_listwise_score",
+                "mean_observation_score",
+                "median_observation_score",
+                "std_observation_score",
+                "relative_confidence",
                 "best_tier",
                 "worst_tier",
-                "relative_confidence",
+                "listwise_decision",
             ],
             100,
         )
@@ -304,14 +333,16 @@ def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) 
         _markdown_table(
             shortlist_df,
             [
-                "rank_round2_listwise",
+                "rank_round2_listwise_v2",
                 "name",
-                "listwise_decision",
-                "avg_tier_score",
-                "avg_within_tier_percentile",
+                "final_listwise_score",
+                "mean_observation_score",
+                "median_observation_score",
+                "std_observation_score",
+                "relative_confidence",
                 "best_tier",
                 "worst_tier",
-                "relative_confidence",
+                "listwise_decision",
             ],
             100,
         )
@@ -321,14 +352,16 @@ def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) 
         _markdown_table(
             rejected_df,
             [
-                "rank_round2_listwise",
+                "rank_round2_listwise_v2",
                 "name",
-                "listwise_decision",
-                "avg_tier_score",
-                "avg_within_tier_percentile",
+                "final_listwise_score",
+                "mean_observation_score",
+                "median_observation_score",
+                "std_observation_score",
+                "relative_confidence",
                 "best_tier",
                 "worst_tier",
-                "relative_confidence",
+                "listwise_decision",
             ],
             100,
         )
@@ -337,14 +370,12 @@ def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) 
     lines.extend(_counter_lines(second_char_counter, 30))
     lines.extend(["", "## Top 100 First Char Distribution", ""])
     lines.extend(_counter_lines(first_char_counter, 30))
-    lines.extend(["", "## Manual Included Distribution", ""])
-    lines.extend(_counter_lines(manual_counter, 10))
     if timing_excerpt:
         lines.extend(["", "## Timing Snapshot", ""])
         lines.extend(timing_excerpt.splitlines()[:40])
     lines.extend(["", "## Limitation", "", LISTWISE_LIMITATION_NOTE, ""])
-    LISTWISE_REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    LISTWISE_REPORT_PATH.write_text("\n".join(lines), encoding="utf-8")
+    LISTWISE_REPORT_V2_PATH.parent.mkdir(parents=True, exist_ok=True)
+    LISTWISE_REPORT_V2_PATH.write_text("\n".join(lines), encoding="utf-8")
 
 
 def aggregate_name_round2_listwise() -> None:
@@ -357,23 +388,24 @@ def aggregate_name_round2_listwise() -> None:
     raw_df = _load_csv(LISTWISE_RAW_ITEMS_PATH)
     meta = _load_json(LISTWISE_BATCH_META_PATH)
 
-    aggregated_df = _build_aggregated_df(input_df, raw_df, meta)
+    observation_df = _prepare_observations(raw_df)
+    aggregated_df = _aggregate_candidates(input_df, observation_df, meta)
     ranked_df = _sort_ranked(aggregated_df)
     shortlist_df = ranked_df.loc[ranked_df["listwise_decision"].isin({"strong_keep", "keep"})].copy()
     rejected_df = ranked_df.loc[ranked_df["listwise_decision"] == "reject"].copy()
 
-    LISTWISE_AGGREGATED_PATH.parent.mkdir(parents=True, exist_ok=True)
-    aggregated_df.to_csv(LISTWISE_AGGREGATED_PATH, index=False, encoding="utf-8-sig")
-    ranked_df.to_csv(LISTWISE_RANKED_PATH, index=False, encoding="utf-8-sig")
-    shortlist_df.to_csv(LISTWISE_SHORTLIST_PATH, index=False, encoding="utf-8-sig")
-    rejected_df.to_csv(LISTWISE_REJECTED_PATH, index=False, encoding="utf-8-sig")
+    LISTWISE_AGGREGATED_V2_PATH.parent.mkdir(parents=True, exist_ok=True)
+    aggregated_df.to_csv(LISTWISE_AGGREGATED_V2_PATH, index=False, encoding="utf-8-sig")
+    ranked_df.to_csv(LISTWISE_RANKED_V2_PATH, index=False, encoding="utf-8-sig")
+    shortlist_df.to_csv(LISTWISE_SHORTLIST_V2_PATH, index=False, encoding="utf-8-sig")
+    rejected_df.to_csv(LISTWISE_REJECTED_V2_PATH, index=False, encoding="utf-8-sig")
     _build_report(ranked_df, meta=meta, status_summary=status_summary)
 
-    print(f"Aggregated listwise candidates: {len(aggregated_df)}")
-    print(f"Shortlist candidates: {len(shortlist_df)}")
-    print(f"Rejected candidates: {len(rejected_df)}")
-    print(f"Saved {LISTWISE_AGGREGATED_PATH.relative_to(PROJECT_ROOT).as_posix()}")
-    print(f"Saved {LISTWISE_RANKED_PATH.relative_to(PROJECT_ROOT).as_posix()}")
-    print(f"Saved {LISTWISE_SHORTLIST_PATH.relative_to(PROJECT_ROOT).as_posix()}")
-    print(f"Saved {LISTWISE_REJECTED_PATH.relative_to(PROJECT_ROOT).as_posix()}")
-    print(f"Saved {LISTWISE_REPORT_PATH.relative_to(PROJECT_ROOT).as_posix()}")
+    print(f"Aggregated listwise candidates (v2): {len(aggregated_df)}")
+    print(f"Shortlist candidates (v2): {len(shortlist_df)}")
+    print(f"Rejected candidates (v2): {len(rejected_df)}")
+    print(f"Saved {LISTWISE_AGGREGATED_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
+    print(f"Saved {LISTWISE_RANKED_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
+    print(f"Saved {LISTWISE_SHORTLIST_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
+    print(f"Saved {LISTWISE_REJECTED_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
+    print(f"Saved {LISTWISE_REPORT_V2_PATH.relative_to(PROJECT_ROOT).as_posix()}")
