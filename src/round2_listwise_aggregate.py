@@ -113,6 +113,13 @@ def _relative_confidence(scores: list[float]) -> float:
     return float(max(0.0, min(100.0, round(confidence, 4))))
 
 
+def _within_tier_percentile(within_tier_rank: int, tier_size: int) -> float:
+    if tier_size <= 1:
+        return 1.0
+    percentile = 1.0 - ((within_tier_rank - 1) / (tier_size - 1))
+    return float(max(0.0, min(1.0, round(percentile, 6))))
+
+
 def _listwise_decision(avg_tier_score: float, best_tier: str, worst_tier: str, tiers: list[str]) -> str:
     if avg_tier_score >= 85 and best_tier in {"S", "A"} and worst_tier in {"S", "A", "B"}:
         return "strong_keep"
@@ -126,7 +133,17 @@ def _listwise_decision(avg_tier_score: float, best_tier: str, worst_tier: str, t
 
 
 def _build_aggregated_df(input_df: pd.DataFrame, raw_df: pd.DataFrame, meta: dict) -> pd.DataFrame:
-    candidate_df = raw_df.loc[raw_df["source"].astype(str) == "candidate"].copy()
+    working_df = raw_df.copy()
+    working_df["within_tier_rank"] = pd.to_numeric(working_df["within_tier_rank"], errors="raise")
+    working_df["tier_size_in_batch"] = (
+        working_df.groupby(["batch_id", "tier"])["name"].transform("size").astype(int)
+    )
+    working_df["within_tier_percentile"] = working_df.apply(
+        lambda row: _within_tier_percentile(int(row["within_tier_rank"]), int(row["tier_size_in_batch"])),
+        axis=1,
+    )
+
+    candidate_df = working_df.loc[working_df["source"].astype(str) == "candidate"].copy()
     if candidate_df.empty:
         raise ValueError("No candidate observations found in listwise raw items.")
 
@@ -140,6 +157,7 @@ def _build_aggregated_df(input_df: pd.DataFrame, raw_df: pd.DataFrame, meta: dic
         tier_list = group["tier"].astype(str).tolist()
         tier_scores = group["tier_score"].astype(float).tolist()
         avg_tier_score = float(round(sum(tier_scores) / len(tier_scores), 4))
+        avg_within_tier_percentile = float(round(group["within_tier_percentile"].mean(), 6))
         avg_anchor_adjustment = float(round(group["anchor_adjustment"].mean(), 4))
         anchor_adjusted_score = float(max(0.0, min(100.0, round(avg_tier_score + avg_anchor_adjustment, 4))))
         best_tier = min(tier_list, key=_tier_rank)
@@ -161,6 +179,9 @@ def _build_aggregated_df(input_df: pd.DataFrame, raw_df: pd.DataFrame, meta: dic
                 "observation_coverage": round(observation_count / expected_repeats, 4) if expected_repeats else 0.0,
                 "tier_counts": json.dumps({tier: tier_counter.get(tier, 0) for tier in TIER_ORDER}, ensure_ascii=False),
                 "avg_tier_score": avg_tier_score,
+                "avg_within_tier_percentile": avg_within_tier_percentile,
+                "best_within_tier_percentile": float(round(group["within_tier_percentile"].max(), 6)),
+                "worst_within_tier_percentile": float(round(group["within_tier_percentile"].min(), 6)),
                 "anchor_adjustment_avg": avg_anchor_adjustment,
                 "anchor_adjusted_score": anchor_adjusted_score,
                 "relative_confidence": _relative_confidence(tier_scores),
@@ -188,8 +209,11 @@ def _build_aggregated_df(input_df: pd.DataFrame, raw_df: pd.DataFrame, meta: dic
 def _sort_ranked(df: pd.DataFrame) -> pd.DataFrame:
     ranked_df = df.copy()
     numeric_columns = [
-        "anchor_adjusted_score",
         "avg_tier_score",
+        "avg_within_tier_percentile",
+        "best_within_tier_percentile",
+        "worst_within_tier_percentile",
+        "anchor_adjusted_score",
         "relative_confidence",
         "listwise_observations",
         "r1_final_score",
@@ -199,19 +223,23 @@ def _sort_ranked(df: pd.DataFrame) -> pd.DataFrame:
     for column in numeric_columns:
         if column in ranked_df.columns:
             ranked_df[column] = pd.to_numeric(ranked_df[column], errors="raise")
+    ranked_df["__best_tier_rank"] = ranked_df["best_tier"].astype(str).map(_tier_rank)
+    ranked_df["__worst_tier_rank"] = ranked_df["worst_tier"].astype(str).map(_tier_rank)
     ranked_df = ranked_df.sort_values(
         [
-            "anchor_adjusted_score",
             "avg_tier_score",
+            "avg_within_tier_percentile",
+            "__best_tier_rank",
+            "__worst_tier_rank",
             "relative_confidence",
-            "best_tier",
+            "anchor_adjusted_score",
             "r1_final_score",
             "r1_risk",
             "rule_score",
             "name",
         ],
-        ascending=[False, False, False, True, False, True, False, True],
-    ).reset_index(drop=True)
+        ascending=[False, False, True, True, False, False, False, True, False, True],
+    ).drop(columns=["__best_tier_rank", "__worst_tier_rank"]).reset_index(drop=True)
     ranked_df.insert(0, "rank_round2_listwise", ranked_df.index + 1)
     return ranked_df
 
@@ -262,8 +290,8 @@ def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) 
                 "rank_round2_listwise",
                 "name",
                 "listwise_decision",
-                "anchor_adjusted_score",
                 "avg_tier_score",
+                "avg_within_tier_percentile",
                 "best_tier",
                 "worst_tier",
                 "relative_confidence",
@@ -279,8 +307,8 @@ def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) 
                 "rank_round2_listwise",
                 "name",
                 "listwise_decision",
-                "anchor_adjusted_score",
                 "avg_tier_score",
+                "avg_within_tier_percentile",
                 "best_tier",
                 "worst_tier",
                 "relative_confidence",
@@ -296,8 +324,8 @@ def _build_report(ranked_df: pd.DataFrame, *, meta: dict, status_summary: dict) 
                 "rank_round2_listwise",
                 "name",
                 "listwise_decision",
-                "anchor_adjusted_score",
                 "avg_tier_score",
+                "avg_within_tier_percentile",
                 "best_tier",
                 "worst_tier",
                 "relative_confidence",
