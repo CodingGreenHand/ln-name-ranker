@@ -9,9 +9,10 @@ This repository now treats the following as the current recommended main path:
 1. Full Round1
 2. Anchored Listwise Round2
 3. v2 listwise aggregation
-4. commonness-neutral supplementary ranking
 
 The older pointwise Round2 pipeline is still present in the codebase for historical comparison, but it is no longer the recommended default workflow.
+
+`commonness-neutral` should be treated as a legacy supplementary artifact tied to the older pointwise / v1 family, not as part of the current listwise v2 Round2 path.
 
 ## Current Local Snapshot
 
@@ -22,7 +23,7 @@ The older pointwise Round2 pipeline is still present in the codebase for histori
 - Round2 listwise maybe v2: `1664`
 - Round2 listwise weak v2: `1228`
 - Round2 listwise rejected v2: `2506`
-- Commonness-neutral shortlist: `152`
+- Legacy commonness-neutral shortlist: `152`
 
 Why `5831 > 5829`:
 
@@ -46,7 +47,7 @@ Why `5831 > 5829`:
 - `outputs/scored/ln_name_round2_listwise_rejected_v2.csv`
 - `outputs/reports/name_round2_listwise_report_v2.md`
 
-### Commonness-neutral supplementary outputs
+### Legacy supplementary outputs
 
 - `outputs/scored/ln_name_commonness_neutral_ranked.csv`
 - `outputs/scored/ln_name_commonness_neutral_shortlist.csv`
@@ -60,9 +61,12 @@ If you already have local outputs and want the fastest review path:
 1. `outputs/scored/ln_name_round2_listwise_shortlist_v2.csv`
 2. `outputs/scored/ln_name_round2_listwise_maybe_v2.csv`
 3. `outputs/reports/name_round2_listwise_report_v2.md`
-4. `outputs/scored/ln_name_commonness_neutral_shortlist.csv`
-5. `outputs/scored/ln_name_commonness_neutral_classic_names.csv`
-6. `outputs/reports/commonness_neutral_report.md`
+
+If you additionally want the legacy pointwise-style supplementary view:
+
+1. `outputs/scored/ln_name_commonness_neutral_shortlist.csv`
+2. `outputs/scored/ln_name_commonness_neutral_classic_names.csv`
+3. `outputs/reports/commonness_neutral_report.md`
 
 ## Notes for GitHub Readers
 

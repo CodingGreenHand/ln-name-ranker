@@ -18,13 +18,13 @@ The current recommended workflow is:
 3. apply deterministic rule filtering with manual overrides,
 4. run Full Round1 name-level scoring,
 5. run Anchored Listwise Round2,
-6. aggregate to the current `v2` listwise outputs,
-7. optionally build a commonness-neutral supplementary ranking.
+6. aggregate to the current `v2` listwise outputs.
 
 Important:
 
 - The recommended Round2 path is now `Anchored Listwise Round2 + v2 aggregation`.
 - The older pointwise Round2 pipeline still exists in the repo for historical comparison, but it is no longer the recommended main path.
+- The `commonness-neutral` ranking belongs to the legacy pointwise / v1 family, not to the current Round2 v2 workflow.
 - All ranking outputs are LLM-based plausibility judgments, not official name confirmations.
 - `outputs/` is ignored by Git, so reproducing the results requires running the pipeline locally.
 
@@ -46,7 +46,6 @@ python -m src.main build-name-round2-listwise-batches --repeats 2 --candidates-p
 python -m src.main score-names-round2-listwise --concurrency 5 --max-new-batches 50
 python -m src.main score-names-round2-listwise --status
 python -m src.main aggregate-name-round2-listwise
-python -m src.main build-commonness-neutral-report
 ```
 
 Notes:
@@ -80,7 +79,6 @@ The current recommended pipeline is:
 1. Full Round1
 2. Anchored Listwise Round2
 3. v2 listwise aggregation
-4. commonness-neutral supplementary ranking
 
 The old pointwise Round2 pipeline is kept for:
 
@@ -102,6 +100,12 @@ Characteristics:
 - is simpler to understand,
 - is still useful for historical reproducibility,
 - can be affected more strongly by batch composition effects.
+
+Related supplementary post-processing:
+
+- `commonness-neutral` belongs to this legacy / v1 family of outputs,
+- it should be read as a supplement to pointwise Round2-style review,
+- it is not part of the current listwise v2 Round2 path.
 
 Typical use cases:
 
@@ -137,7 +141,7 @@ These numbers describe the current local workspace, not files that are guarantee
 - Round2 listwise maybe v2: `1664`
 - Round2 listwise weak v2: `1228`
 - Round2 listwise rejected v2: `2506`
-- Commonness-neutral shortlist: `152`
+- Legacy commonness-neutral shortlist: `152`
 
 Why `5831 > 5829`:
 
@@ -432,15 +436,25 @@ This generates the current recommended Round2 results:
 
 These are the most important Round2 outputs in the current project state.
 
-## Stage 8: Commonness-Neutral Supplementary Ranking
+## Legacy Supplement: Commonness-Neutral Ranking
 
-This step does not call the API. It is a deterministic post-processing layer built on existing Round1 / Round2 outputs.
+This step does not call the API. It is a deterministic post-processing layer built on the older pointwise Round2-style outputs.
+
+Its status should be treated consistently with the legacy / v1 pipeline:
+
+- it is not part of Round2 v2,
+- it is not part of the current recommended listwise main path,
+- it remains useful as a legacy supplementary review table.
 
 Use it when:
 
 - you want a friendlier view for classic and common translation-style names,
 - you suspect some natural names were pushed down for being too ordinary,
-- you want an additional manual-review table instead of replacing the main listwise ranking.
+- you want an additional legacy manual-review table instead of replacing the main listwise v2 ranking.
+
+Prerequisite:
+
+- you should already have the legacy pointwise Round2 outputs such as `ln_name_scores_round2.csv` and `ln_name_round2_ranked.csv`.
 
 Run:
 
@@ -475,7 +489,7 @@ If you only want to inspect the key outputs, start here.
 - `outputs/scored/ln_name_round2_listwise_rejected_v2.csv`
 - `outputs/reports/name_round2_listwise_report_v2.md`
 
-### Commonness-neutral supplementary outputs
+### Legacy supplementary outputs
 
 - `outputs/scored/ln_name_commonness_neutral_ranked.csv`
 - `outputs/scored/ln_name_commonness_neutral_shortlist.csv`
@@ -488,8 +502,11 @@ For human review, start with:
 
 1. `shortlist_v2`
 2. the top `100-300` rows of `maybe_v2`
-3. `ln_name_commonness_neutral_shortlist.csv`
-4. `ln_name_commonness_neutral_classic_names.csv`
+
+If you also want the legacy pointwise-style supplementary view, then additionally inspect:
+
+1. `ln_name_commonness_neutral_shortlist.csv`
+2. `ln_name_commonness_neutral_classic_names.csv`
 
 Useful review questions:
 
@@ -522,6 +539,7 @@ The repo still contains the older pointwise Round2 commands:
 - `python -m src.main build-name-round2-input`
 - `python -m src.main score-names-round2 ...`
 - `python -m src.main finalize-name-round2`
+- `python -m src.main build-commonness-neutral-report`
 
 Those commands are retained for:
 
@@ -551,4 +569,4 @@ The current repo already includes:
 - The outputs do not represent any official source.
 - The outputs do not prove that a candidate truly exists or does not exist.
 - Listwise v2 is a relative ranking tool, not a fact verifier.
-- The commonness-neutral ranking is a supplementary manual-review aid, not a replacement for the main ranking.
+- The commonness-neutral ranking is a legacy supplementary manual-review aid, not part of the current Round2 v2 main path.
